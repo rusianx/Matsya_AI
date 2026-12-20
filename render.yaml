@@ -1,0 +1,16 @@
+# Public demonstration: the website and the data for the ESP32 device on one address.
+# Render dashboard > New > Blueprint > choose this repository. Guide: docs/guides/HOSTING.md
+services:
+  - type: web
+    name: matsya-ai
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: cd frontend && npm ci --include=dev && npm run build
+    startCommand: node scripts/dev-server/local_api_server.js
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: MATSYA_HOSTED
+        value: "1"
+      - key: NODE_VERSION
+        value: "22"

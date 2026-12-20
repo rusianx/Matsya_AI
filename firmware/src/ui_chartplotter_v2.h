@@ -32,15 +32,16 @@ enum MatsyaTheme : uint8_t {
 
 enum MatsyaScreen : uint8_t {
   MSCR_HOME           = 0, // MatsyaAI Animated Hero Homepage (matches frontend/src/pages/HomePage.tsx)
-  MSCR_OVERVIEW       = 1, // Frontend Overview (Safety badge, 2x2 KPIs, District wave list)
-  MSCR_MARINE_CHART   = 2, // Frontend MarineMap (97 Phase 4 0.25 deg grid cells + PFZ + Landing + GEBCO + MPA)
-  MSCR_HOTSPOTS       = 3, // Frontend FishingZones (Ranked Phase 4 high-activity cells & CellDetail)
-  MSCR_COMPASS_NAV    = 4, // Frontend At-Sea HUD & CompassRose (drift-compensated steering)
-  MSCR_SEA_CONDITIONS = 5, // Frontend Weather & Safety Conditions
-  MSCR_HARBOUR_SYNC   = 6, // Frontend FreshnessHUD + ESP32 Harbour Wi-Fi Sync
-  MSCR_COMPASS_CAL    = 7, // MLX90393 I2C Figure-8 Calibration
-  MSCR_DISPLAY_SYS    = 8, // Map Layer Toggles + Theme + Units + ESP32 Telemetry
-  MSCR_COUNT          = 9
+  MSCR_APP_GRID       = 1, // Garmin Marine Pro 3x3 Quick App Launcher Grid (2-click access)
+  MSCR_OVERVIEW       = 2, // Frontend Overview (Safety badge, 2x2 KPIs, District wave list)
+  MSCR_MARINE_CHART   = 3, // Frontend MarineMap (Top Weather Strip + 97 Phase 4 cells + PFZ + GEBCO + MPA)
+  MSCR_HOTSPOTS       = 4, // Frontend FishingZones (Ranked Phase 4 high-activity cells & CellDetail)
+  MSCR_COMPASS_NAV    = 5, // Frontend At-Sea HUD & CompassRose (drift-compensated steering)
+  MSCR_SEA_CONDITIONS = 6, // Frontend Weather & Safety Conditions (2x3 Garmin Instrument Gauges)
+  MSCR_HARBOUR_SYNC   = 7, // Frontend FreshnessHUD + ESP32 Harbour Wi-Fi & NVS Sync
+  MSCR_COMPASS_CAL    = 8, // MLX90393 I2C Figure-8 Calibration
+  MSCR_DISPLAY_SYS    = 9, // Map Layer Toggles + Theme + Units + ESP32 Telemetry
+  MSCR_COUNT          = 10
 };
 
 enum MatsyaUiAlert : uint8_t {
@@ -92,6 +93,7 @@ struct MatsyaUiState {
   MatsyaTheme  theme;
   uint8_t      alerts;          // Live sensor/device alerts (never overwritten by fault preview)
   uint8_t      faultPreviewMask;// Non-destructive QA preview bitmask
+  uint8_t      appGridCursor;  // Selected tile (0..8) in 3x3 Garmin App Grid Launcher
   uint8_t      selectedCellIdx; // Selected cell inside runtime 97 cells (0 = top 28.2%)
   uint8_t      selectedSpotIdx; // Active index in runtime MarineBundle.spots
   uint8_t      filterMode;      // FishingFilterMode for Fishing Zones list
@@ -231,6 +233,26 @@ private:
                       const MatsyaPalette& pal,
                       const GpsFix& gps,
                       const CompassState& compass);
+
+  void drawAppGridScreen(int16_t oy,
+                         const MatsyaUiState& st,
+                         const MatsyaPalette& pal,
+                         const MarineBundle& bundle,
+                         const GpsFix& gps,
+                         const CompassState& compass);
+
+  void drawAppIcon(int16_t cx,
+                   int16_t cy,
+                   uint8_t iconIdx,
+                   uint16_t accent,
+                   uint16_t fg,
+                   uint16_t bg);
+
+  void drawChartTelemetryStrip(int16_t oy,
+                               const MatsyaUiState& st,
+                               const MatsyaPalette& pal,
+                               const MarineBundle& bundle,
+                               const GpsFix& gps);
 
   void drawOverviewScreen(int16_t oy,
                           const MatsyaUiState& st,

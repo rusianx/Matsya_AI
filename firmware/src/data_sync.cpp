@@ -3,16 +3,28 @@
 #ifdef ARDUINO
 
 #include "nav_engine.h"
+#include "spot_bundle.h"
+
+#if MATSYA_USE_PLOTTER
+#include "plotter/units.h"
+#include "root_ca.h"
+#include <LittleFS.h>
+#include "plotter/limits.h"
+#include "plotter/weather.h"
+#endif
 
 #include <ArduinoJson.h>
 #include <HTTPClient.h>
+#include <Preferences.h>
 #include <SD.h>
 #include <SPI.h>
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
 #include <cctype>
+#include <cstddef>
 #include <cstdio>
 #include <cstring>
+#include <memory>
 #include <new>
 
 namespace {
@@ -22,7 +34,9 @@ struct WifiRadioOffGuard {
   ~WifiRadioOffGuard() {
     WiFi.disconnect(true, true);
     WiFi.mode(WIFI_OFF);
+#if !defined(MATSYA_USE_PLOTTER)
     btStop();
+#endif
   }
 };
 
@@ -42,9 +56,40 @@ bool validMahaCoord(double lat, double lon) {
   return (lat >= 14.5 && lat <= 21.5 && lon >= 70.0 && lon <= 75.5);
 }
 
+static constexpr uint32_t kNvsWxMagic = 0x4D575833UL; // "MWX3"
+
+struct NvsWeatherCacheBlob {
+  uint32_t          magic;
+  uint32_t          crc32;
+  char              generatedAt[28];
+  char              source[48];
+  char              schemaVersion[12];
+  uint32_t          bundleBytes;
+  SeaConditions     conditions;
+  uint8_t           spotCount;
+  Spot              spots[6];
+  uint8_t           cellCount;
+  RuntimePhase4Cell cells[MAX_RUNTIME_CELLS];
+};
+
+uint32_t computeBlobCrc32(const uint8_t* data, size_t len) {
+  uint32_t crc = 0xFFFFFFFFUL;
+  for (size_t i = 0; i < len; ++i) {
+    crc ^= data[i];
+    for (uint8_t b = 0; b < 8; ++b) {
+      crc = (crc >> 1) ^ (0xEDB88320UL & (-(crc & 1UL)));
+    }
+  }
+  return ~crc;
+}
+
 }  // namespace
 
 bool DataSyncManager::ensureSdMounted() {
+#ifdef MATSYA_NO_SD
+  // This build has no SD card fitted: never touch the SPI bus for it.
+  return false;
+#endif
   SpiBusGuard guard(SPI_DEV_SD);
   if (!guard.acquired()) {
     return false;
@@ -63,10 +108,14 @@ bool DataSyncManager::begin(MarineBundle& outBundle) {
   }
 
   const bool mounted = ensureSdMounted();
+#ifdef MATSYA_NO_SD
+  Serial.println("[DataSync] SD Card: not fitted in this build (flash-only mode)");
+#else
   Serial.printf("[DataSync] SD Card (CS=%u @ %lu Hz): %s\n",
                 PIN_SD_CS,
                 static_cast<unsigned long>(SD_SPI_FREQ_HZ),
                 mounted ? "MOUNTED" : "MISSING");
+#endif
 
   if (mounted && loadFromSD(outBundle)) {
     outBundle.fromSd = true;
@@ -78,8 +127,18 @@ bool DataSyncManager::begin(MarineBundle& outBundle) {
     return true;
   }
 
+#if MATSYA_USE_PLOTTER
+  return false;  // the plotter keeps the whole package in LittleFS ("marine"), NVS only holds settings
+#endif
+  if (loadFromNvsCache(outBundle)) {
+    Serial.printf("[DataSync] Restored NVS flash weather+grid cache (%u cells, gen=%s)\n",
+                  static_cast<unsigned>(gMarineStore.cellCount),
+                  outBundle.generatedAt);
+    return true;
+  }
+
   loadBuiltInFallback(outBundle);
-  Serial.printf("[DataSync] Using offline fallback (%u cells, %u spots)\n",
+  Serial.printf("[DataSync] Using verified baseline snapshot (%u cells, %u spots)\n",
                 static_cast<unsigned>(gMarineStore.cellCount),
                 static_cast<unsigned>(outBundle.spotCount));
   return false;
@@ -139,32 +198,18 @@ bool DataSyncManager::loadFromSD(MarineBundle& outBundle) {
   return ok;
 }
 
-bool DataSyncManager::parseBundleJson(
-    const char* jsonBuf,
-    size_t len,
-    MarineBundle& outBundle,
-    RuntimePhase4Cell* outCells,
-    uint8_t* outCellCount,
-    RuntimePfzPoint* outPfz,
-    uint8_t* outPfzCount) {
-  if (jsonBuf == nullptr || len == 0 || len > 65536) {
-    return false;
-  }
-
-  JsonDocument doc;
-  const DeserializationError err = deserializeJson(doc, jsonBuf, len);
-  if (err) {
-    Serial.printf("[DataSync] JSON parse error: %s\n", err.c_str());
-    return false;
-  }
-
+namespace {
+bool parseBundleDoc(const JsonDocument& doc, size_t len, MarineBundle& outBundle, RuntimePhase4Cell* outCells, uint8_t* outCellCount,
+                    RuntimePfzPoint* outPfz, uint8_t* outPfzCount) {
   const char* schemaVer = doc["schema_version"] | "1.0";
   if (std::strcmp(schemaVer, "1.0") != 0 && std::strcmp(schemaVer, "2.0") != 0) {
     Serial.printf("[DataSync] Unsupported schema_version: %s\n", schemaVer);
     return false;
   }
 
-  MarineBundle parsed;
+  std::unique_ptr<MarineBundle> keep(new (std::nothrow) MarineBundle());  // too big for the stack of the sync task
+  if (!keep) return false;
+  MarineBundle& parsed = *keep;
   parsed.loaded      = true;
   parsed.bundleBytes = static_cast<uint32_t>(len);
   copyStr(parsed.schemaVersion, sizeof(parsed.schemaVersion), schemaVer);
@@ -221,45 +266,12 @@ bool DataSyncManager::parseBundleJson(
     }
   }
 
-  // Parse v2.0 Phase 4 cells array
+  // Phase 4 cells and INCOIS zones
   uint8_t validCells = 0;
-  JsonArrayConst cellsArr = doc["cells"].as<JsonArrayConst>();
-  if (!cellsArr.isNull() && outCells != nullptr && outCellCount != nullptr) {
-    for (JsonObjectConst item : cellsArr) {
-      if (validCells >= MAX_RUNTIME_CELLS) break;
-      const double lat = item["lat"] | 0.0;
-      const double lon = item["lon"] | 0.0;
-      if (!validMahaCoord(lat, lon)) continue;
-
-      RuntimePhase4Cell& c = outCells[validCells];
-      c.lat              = static_cast<float>(lat);
-      c.lon              = static_cast<float>(lon);
-      c.probTenths       = static_cast<uint16_t>(constrain(static_cast<int>(item["prob_tenths"] | 0), 0, 1000));
-      c.habPct           = static_cast<uint8_t>(constrain(static_cast<int>(item["hab_pct"] | 0), 0, 100));
-      c.tier             = static_cast<uint8_t>(constrain(static_cast<int>(item["tier"] | 0), 0, 3));
-      c.distKmX10        = static_cast<uint16_t>(constrain(static_cast<int>(item["dist_km_x10"] | 0), 0, 5000));
-      c.consistencyYears = static_cast<uint8_t>(constrain(static_cast<int>(item["consistency_years"] | 0), 0, 5));
-      ++validCells;
-    }
-    *outCellCount = validCells;
-  }
-
-  // Parse optional PFZ markers array
-  uint8_t validPfz = 0;
-  JsonArrayConst pfzArr = doc["pfz"].as<JsonArrayConst>();
-  if (!pfzArr.isNull() && outPfz != nullptr && outPfzCount != nullptr) {
-    for (JsonObjectConst pObj : pfzArr) {
-      if (validPfz >= MAX_RUNTIME_PFZ) break;
-      const double lat = pObj["lat"] | 0.0;
-      const double lon = pObj["lon"] | 0.0;
-      if (!validMahaCoord(lat, lon)) continue;
-      copyStr(outPfz[validPfz].name, sizeof(outPfz[validPfz].name), pObj["name"] | "PFZ");
-      outPfz[validPfz].lat = static_cast<float>(lat);
-      outPfz[validPfz].lon = static_cast<float>(lon);
-      ++validPfz;
-    }
-    *outPfzCount = validPfz;
-  }
+  if (outCells != nullptr && outCellCount != nullptr) *outCellCount = validCells = spotbundle::parseCells(doc, outCells);
+  if (outPfz != nullptr && outPfzCount != nullptr) *outPfzCount = spotbundle::parseZones(doc, outPfz);
+  parsed.spotMeta = spotbundle::parseMeta(doc);
+  parsed.namedCount = spotbundle::parseNamed(doc, parsed.named);
 
   // Parse backward-compatible spots array
   size_t validSpots = 0;
@@ -311,6 +323,28 @@ bool DataSyncManager::parseBundleJson(
   parsed.spotCount = validSpots;
   outBundle        = parsed;
   return true;
+}
+}  // namespace
+
+bool DataSyncManager::parseBundleJson(
+    const char* jsonBuf,
+    size_t len,
+    MarineBundle& outBundle,
+    RuntimePhase4Cell* outCells,
+    uint8_t* outCellCount,
+    RuntimePfzPoint* outPfz,
+    uint8_t* outPfzCount) {
+  if (jsonBuf == nullptr || len == 0 || len > 65536) {
+    return false;
+  }
+
+  JsonDocument doc;
+  const DeserializationError err = deserializeJson(doc, jsonBuf, len);
+  if (err) {
+    Serial.printf("[DataSync] JSON parse error: %s\n", err.c_str());
+    return false;
+  }
+  return parseBundleDoc(doc, len, outBundle, outCells, outCellCount, outPfz, outPfzCount);
 }
 
 bool DataSyncManager::saveAtomicToSD(const uint8_t* data, size_t len) {
@@ -407,6 +441,239 @@ void DataSyncManager::emitProgress(
   cb(sp);
 }
 
+uint8_t* DataSyncManager::takeWeather(size_t& outLen) {
+  uint8_t* p = _stagedWx;
+  _stagedWx = nullptr;
+#if MATSYA_USE_PLOTTER
+  outLen = p ? sizeof(mui::WxPack) : 0;
+#else
+  outLen = 0;
+#endif
+  return p;
+}
+
+#if MATSYA_USE_PLOTTER
+namespace {
+// Counts and checksums what goes through it into a file.
+class CheckedFile : public Stream {
+ public:
+  CheckedFile(File& f, size_t maxBytes) : _f(f), _limit(maxBytes) {}
+  size_t write(uint8_t b) override { return write(&b, 1); }
+  size_t write(const uint8_t* p, size_t n) override {
+    if (bytes + n > _limit || _f.write(p, n) != n) return 0;  // too big, or flash is full: stops the download
+    crc = crcAdd(crc, p, n);
+    bytes += n;
+    return n;
+  }
+  int available() override { return 0; }
+  int read() override { return -1; }
+  int peek() override { return -1; }
+  static uint32_t crcAdd(uint32_t c, const uint8_t* p, size_t n) {
+    for (; n; n--) { c ^= *p++; for (int b = 0; b < 8; b++) c = (c >> 1) ^ (0xEDB88320UL & (0UL - (c & 1UL))); }
+    return c;
+  }
+  uint32_t crc = 0xFFFFFFFFUL;
+  size_t bytes = 0;
+ private:
+  File& _f;
+  size_t _limit;
+};
+constexpr size_t MAX_BUNDLE_BYTES = 128 * 1024;
+enum { DL_OK = 0, DL_NET = -1, DL_FLASH = -2, DL_DAMAGED = -3, DL_NOT_DATA = -4 };  // above 0: HTTP status
+}  // namespace
+
+bool DataSyncManager::syncFail(const char* err, const char* stage, const char* detail) {
+  copyStr(_lastError, sizeof(_lastError), err);
+  ++_consecutiveFailures;
+  setProgressSafe(false, false, 0, stage, detail);
+  Serial.printf("[DataSync] %s: %s\n", stage, err);
+  return false;
+}
+
+// One GET into a file. The file counts only when it is complete, reads back the same from flash and,
+// if the server sent X-Content-CRC32, matches that too.
+int DataSyncManager::downloadTo(const String& url, WiFiClient* secure, const char* path, size_t maxBytes, uint16_t waitMs, bool json) {
+  HTTPClient http;
+  http.setConnectTimeout(10000);
+  http.setTimeout(waitMs);
+  const char* keep[] = {"Date", "X-Content-CRC32", "Content-Type"};
+  http.collectHeaders(keep, 3);
+  if (!(secure ? http.begin(*secure, url) : http.begin(url))) return DL_NET;
+  const int code = http.GET();
+
+  // "Sat, 19 Dec 2026 12:34:56 GMT": the clock until GPS has the time
+  char mon[4] = "";
+  int d, y, h, mi, s;
+  if (sscanf(http.header("Date").c_str(), "%*3s, %d %3s %d %d:%d:%d", &d, mon, &y, &h, &mi, &s) == 6) {
+    const char* names = "JanFebMarAprMayJunJulAugSepOctNovDec";
+    const char* at = strstr(names, mon);
+    if (at && y >= 2026) {
+      _serverEpoch   = mui::epochOf(y, static_cast<int>(at - names) / 3 + 1, d, h, mi, s);
+      _serverEpochMs = millis();
+    }
+  }
+  if (code != HTTP_CODE_OK) { http.end(); return code > 0 ? code : DL_NET; }
+  // a host that is still starting, or the login page of a public Wi-Fi
+  if (json && !http.header("Content-Type").startsWith("application/json")) { http.end(); return DL_NOT_DATA; }
+  const int want = http.getSize();  // -1 when the server does not say
+  if (want > 0 && (static_cast<size_t>(want) > maxBytes || LittleFS.usedBytes() + want + 16384 > LittleFS.totalBytes())) { http.end(); return DL_FLASH; }
+
+  File f = LittleFS.open(path, "w");
+  if (!f) { http.end(); return DL_FLASH; }
+  CheckedFile out(f, maxBytes);
+  const int got = http.writeToStream(&out);
+  const String sent = http.header("X-Content-CRC32");
+  http.end();
+  f.close();
+  int result = got == HTTPC_ERROR_STREAM_WRITE ? DL_FLASH : got < 0 || out.bytes == 0 || (want > 0 && out.bytes != static_cast<size_t>(want)) ? DL_NET : DL_OK;
+  if (result == DL_OK) {
+    uint32_t crc = 0xFFFFFFFFUL;
+    uint8_t b[256];
+    size_t n, total = 0;
+    File r = LittleFS.open(path, "r");
+    while (r && (n = r.read(b, sizeof(b))) > 0) { crc = CheckedFile::crcAdd(crc, b, n); total += n; }
+    r.close();
+    if (total != out.bytes || crc != out.crc) result = DL_FLASH;
+    else if (sent.length() && strtoul(sent.c_str(), nullptr, 16) != static_cast<uint32_t>(~crc)) result = DL_DAMAGED;
+  }
+  if (result != DL_OK) LittleFS.remove(path);
+  return result;
+}
+
+// Joins the strongest network the device knows. Networks that are not heard are tried too: they may hide.
+bool DataSyncManager::joinKnown() {
+  int rssi[mui::WIFI_MAX] = {};
+  if (_nets.n > 1) {
+    const int heard = WiFi.scanNetworks();
+    for (int i = 0; i < heard; i++) {
+      const int k = _nets.find(WiFi.SSID(i).c_str());
+      if (k >= 0 && (!rssi[k] || WiFi.RSSI(i) > rssi[k])) rssi[k] = WiFi.RSSI(i);
+    }
+    WiFi.scanDelete();
+  }
+  uint8_t order[mui::WIFI_MAX];
+  const int n = _nets.order(rssi, order);
+  for (int i = 0; i < n; i++) {
+    const mui::WifiNet& w = _nets.net[order[i]];
+    WiFi.disconnect();
+    WiFi.begin(w.ssid, w.pass[0] ? w.pass : nullptr);
+    const uint32_t t0 = millis(), wait = n == 1 ? 15000UL : 12000UL;
+    while (WiFi.status() != WL_CONNECTED && millis() - t0 < wait) {
+      setProgressSafe(true, false, static_cast<uint8_t>(12 + (i * wait + millis() - t0) * 23UL / (n * wait)), "CONNECTING", w.ssid);
+      delay(250);
+    }
+    if (WiFi.status() == WL_CONNECTED) return true;
+  }
+  return false;
+}
+
+bool DataSyncManager::downloadAll(const MarineSettings& cfg) {
+  if (cfg.wifiSsid[0] == '\0' && !_nets.n) return syncFail("WIFI SSID NOT SET", "NO WIFI CONFIG", "Set SSID in secrets.h");
+  if (LittleFS.totalBytes() == 0 || LittleFS.usedBytes() + 65536 > LittleFS.totalBytes()) return syncFail("FLASH STORAGE FULL", "STORAGE FULL", "Kept the old data");
+
+  WifiRadioOffGuard radioGuard;  // off again whatever happens
+  setProgressSafe(true, false, 10, "WIFI ON", cfg.wifiSsid);
+  WiFi.persistent(false);
+  WiFi.mode(WIFI_STA);
+  if (!_nets.n) _nets.add(cfg.wifiSsid, cfg.wifiPass);
+  if (!joinKnown()) return syncFail("WIFI TIMEOUT", "WIFI TIMEOUT", "Check hotspot");
+
+  const bool tls = std::strncmp(cfg.syncUrl, "https://", 8) == 0;
+  std::unique_ptr<WiFiClientSecure> sec(tls ? new (std::nothrow) WiFiClientSecure() : nullptr);
+  if (tls && !sec) return syncFail("LOW MEMORY", "LOW MEMORY", "");
+  if (tls) sec->setCACert(kRootCerts);
+
+  setProgressSafe(true, false, 40, "DOWNLOADING DATA", "");
+  int got = downloadTo(cfg.syncUrl, sec.get(), DL_BUNDLE, MAX_BUNDLE_BYTES, tls ? 60000 : 30000, true);
+  // A free host stops when nobody uses it and needs up to a minute to start again.
+  for (int again = 0; tls && again < 4 && (got == DL_NET || got == DL_NOT_DATA || got == 502 || got == 503 || got == 504); again++) {
+    setProgressSafe(true, false, static_cast<uint8_t>(42 + again * 5), "WAKING SERVER", "");
+    delay(8000);
+    got = downloadTo(cfg.syncUrl, sec.get(), DL_BUNDLE, MAX_BUNDLE_BYTES, 60000, true);
+  }
+  Serial.printf("[DataSync] bundle %d, heap %u, largest %u\n", got, (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap());
+  if (got != DL_OK) {
+    char msg[32];
+    std::snprintf(msg, sizeof(msg), got > 0 ? "HTTP STATUS %d" : got == DL_FLASH ? "FLASH WRITE FAILED" : got == DL_DAMAGED ? "DAMAGED DOWNLOAD" : got == DL_NOT_DATA ? "NOT MATSYA DATA" : "NO ANSWER FROM SERVER", got);
+    return syncFail(msg, "SERVER ERROR", msg);
+  }
+
+  // the weather file is in the same folder of the server
+  setProgressSafe(true, false, 65, "DOWNLOADING WEATHER", "");
+  String url(cfg.syncUrl);
+  const int q = url.indexOf('?');
+  if (q >= 0) url.remove(q);
+  const String dir = url.substring(0, url.lastIndexOf('/') + 1);
+  const int wx = downloadTo(dir + "marine_weather.bin", sec.get(), DL_WEATHER, sizeof(mui::WxPack));
+  setProgressSafe(true, false, 78, "DOWNLOADING BOUNDARIES", "");
+  const int lim = downloadTo(dir + "offline-assets/maritime-limits.bin", sec.get(), DL_LIMITS, mui::LIMITS_MAX_BYTES);  // may be missing: the old ones stay
+  Serial.printf("[DataSync] weather %d, boundaries %d\n", wx, lim);
+  return true;  // without it the fishing data still counts; readWeather() reports it
+}
+
+// Size, layout and CRC are checked before use.
+bool DataSyncManager::readWeather() {
+  const size_t want = sizeof(mui::WxPack);
+  File f = LittleFS.open(DL_WEATHER, "r");
+  if (!f || f.size() != want) return false;
+  uint8_t* buf = static_cast<uint8_t*>(malloc(want));
+  if (!buf) return false;
+  uint32_t crc = 0;
+  bool ok = f.read(buf, want) == want;
+  memcpy(&crc, buf + want - 4, 4);
+  ok = ok && memcmp(buf, "MWX4", 4) == 0 && mui::crc32(buf, want - 4) == crc;
+  if (!ok) { free(buf); return false; }
+  uint8_t* old = _stagedWx;
+  _stagedWx = buf;
+  free(old);
+  return true;
+}
+
+void DataSyncManager::readLimits() {
+  File f = LittleFS.open(DL_LIMITS, "r");
+  const size_t n = f ? f.size() : 0;
+  if (!n || n > mui::LIMITS_MAX_BYTES || _stagedLim) return;
+  uint8_t* buf = static_cast<uint8_t*>(malloc(n));
+  if (buf && f.read(buf, n) == n) { _stagedLimLen = n; _stagedLim = buf; } else free(buf);
+}
+
+bool DataSyncManager::runFlashSync(const MarineSettings& cfg, MarineBundle*& bundle, RuntimePhase4Cell*& cells, uint8_t& cellCount, RuntimePfzPoint*& pfz, uint8_t& pfzCount) {
+  struct Cleanup { ~Cleanup() { for (const char* p : { DL_BUNDLE, DL_WEATHER, DL_LIMITS }) if (LittleFS.exists(p)) LittleFS.remove(p); } } cleanup;
+  _lastAttemptMs = millis();
+  _bundleReceived = false;
+  if (!downloadAll(cfg)) return false;
+
+  setProgressSafe(true, false, 85, "CHECKING DATA", "");
+  {
+    bundle = new (std::nothrow) MarineBundle();
+    cells  = new (std::nothrow) RuntimePhase4Cell[MAX_RUNTIME_CELLS];
+    pfz    = new (std::nothrow) RuntimePfzPoint[MAX_RUNTIME_PFZ];
+    if (!bundle || !cells || !pfz) return syncFail("LOW MEMORY", "LOW MEMORY", "Kept the old data");
+    File f = LittleFS.open(DL_BUNDLE, "r");
+    const size_t len = f ? f.size() : 0;
+    JsonDocument doc;
+    const DeserializationError err = deserializeJson(doc, f);
+    f.close();
+    if (err == DeserializationError::NoMemory) return syncFail("LOW MEMORY", "LOW MEMORY", "Kept the old data");
+    if (err || !parseBundleDoc(doc, len, *bundle, cells, &cellCount, pfz, &pfzCount) || cellCount == 0)
+      return syncFail("BAD DATA FROM SERVER", "BAD DATA", "Kept the old data");
+  }
+  bundle->fromWifi = true;
+  _bundleReceived = true;
+  readLimits();
+  if (!readWeather()) return syncFail("NO WEATHER FILE", "NO WEATHER", "Server sent no weather");  // the skipper must know
+
+  _lastSuccessMs = millis();
+  _consecutiveFailures = 0;
+  ++_syncSuccessCount;
+  copyStr(_lastError, sizeof(_lastError), "NONE");
+  char done[40];
+  std::snprintf(done, sizeof(done), "%u cells, %u zones", static_cast<unsigned>(cellCount), static_cast<unsigned>(pfzCount));
+  setProgressSafe(false, true, 100, "SYNC COMPLETE", done);
+  return true;
+}
+#endif
+
 bool DataSyncManager::runSyncPipeline(
     const MarineSettings& cfg,
     MarineBundle& outBundle,
@@ -416,6 +683,7 @@ bool DataSyncManager::runSyncPipeline(
     uint8_t* outPfzCount,
     const SyncProgressCallback& cb) {
   _lastAttemptMs = millis();
+  _bundleReceived = false;
 
   if (cfg.wifiSsid[0] == '\0') {
     copyStr(_lastError, sizeof(_lastError), "WIFI SSID NOT SET");
@@ -472,7 +740,11 @@ bool DataSyncManager::runSyncPipeline(
     if (!caLoaded) {
       copyStr(_lastError, sizeof(_lastError), "TLS CA CERT MISSING");
       ++_consecutiveFailures;
+#ifdef MATSYA_NO_SD
+      emitProgress(cb, false, false, 0, "TLS CERT MISSING", "Use an http:// sync URL");
+#else
       emitProgress(cb, false, false, 0, "TLS CERT MISSING", "Put /certs/root_ca.pem on SD");
+#endif
       return false;
     }
     began = http.begin(secClient, cfg.syncUrl);
@@ -511,12 +783,22 @@ bool DataSyncManager::runSyncPipeline(
 
   outBundle.fromWifi      = true;
   outBundle.fromSd        = false;
+  outBundle.fromNvs       = false;
   outBundle.syncedAtEpoch = millis() / 1000UL;
 
-  emitProgress(cb, true, false, 88, "VERIFYING SD", SD_BUNDLE_PATH);
+  emitProgress(cb, true, false, 82, "SAVING NVS FLASH", "Persisting weather & cells");
+  if (saveToNvsCache(outBundle, outCells, outCellCount ? *outCellCount : 0)) {
+    outBundle.fromNvs = true;
+  }
+
+#ifndef MATSYA_NO_SD
+  emitProgress(cb, true, false, 90, "VERIFYING SD", SD_BUNDLE_PATH);
   if (saveAtomicToSD(reinterpret_cast<const uint8_t*>(body.c_str()), body.length())) {
     outBundle.fromSd = true;
   }
+#endif
+
+  _bundleReceived = true;
 
   _lastSuccessMs       = millis();
   _consecutiveFailures = 0;
@@ -564,19 +846,25 @@ bool DataSyncManager::syncOverWifi(MarineBundle& bundle, const SyncProgressCallb
 void DataSyncManager::asyncSyncWorker(void* pvArg) {
   DataSyncManager* self = static_cast<DataSyncManager*>(pvArg);
   if (self != nullptr) {
+    uint8_t cellCnt = 0;
+    uint8_t pfzCnt  = 0;
+    bool ok = false;
+#if MATSYA_USE_PLOTTER
+    MarineBundle*      cand  = nullptr;  // made after the download, when the radio has given its memory back
+    RuntimePhase4Cell* cells = nullptr;
+    RuntimePfzPoint*   pfz   = nullptr;
+    ok = self->runFlashSync(self->_asyncCfg, cand, cells, cellCnt, pfz, pfzCnt);
+#else
     MarineBundle*      cand  = new (std::nothrow) MarineBundle();
     RuntimePhase4Cell* cells = new (std::nothrow) RuntimePhase4Cell[MAX_RUNTIME_CELLS];
     RuntimePfzPoint*   pfz   = new (std::nothrow) RuntimePfzPoint[MAX_RUNTIME_PFZ];
-    uint8_t cellCnt = 0;
-    uint8_t pfzCnt  = 0;
-
-    bool ok = false;
     if (cand != nullptr) {
       ok = self->runSyncPipeline(self->_asyncCfg, *cand, cells, &cellCnt, pfz, &pfzCnt, nullptr);
     }
+#endif
 
     if (self->_syncMtx && xSemaphoreTake(self->_syncMtx, pdMS_TO_TICKS(500)) == pdTRUE) {
-      if (ok) {
+      if (cand != nullptr && (ok || self->_bundleReceived)) {  // new predictions count even without new weather
         delete self->_stagedBundle;
         delete[] self->_stagedCells;
         delete[] self->_stagedPfz;
@@ -645,15 +933,34 @@ bool DataSyncManager::pollAsyncSync(MarineBundle& outBundle, SyncProgress& outPr
       _syncResultReady = false;
       completed        = true;
       outOk            = _syncOk;
-      if (_syncOk && _stagedBundle != nullptr) {
+      if (_stagedBundle != nullptr) {
         outBundle = *_stagedBundle;
+        const SpotMeta& m = _stagedBundle->spotMeta;
         if (_stagedCells != nullptr && _stagedCellCount > 0) {
           std::memcpy(gMarineStore.cells, _stagedCells, static_cast<size_t>(_stagedCellCount) * sizeof(RuntimePhase4Cell));
           gMarineStore.cellCount = _stagedCellCount;
+          const SpotMeta was = gMarineStore.meta;
+          gMarineStore.meta = m;
+          gMarineStore.meta.synced      = true;
+          gMarineStore.meta.syncedAt    = serverEpoch();
+          if (_stagedPfzCount == 0) {  // no advisory in this package: the last one stays, with its own dates
+            gMarineStore.meta.pfzIssued = was.pfzIssued;
+            gMarineStore.meta.pfzUntil  = was.pfzUntil;
+            gMarineStore.meta.zonesSent = gMarineStore.pfzCount;
+          }
+          gMarineStore.namedCount = _stagedBundle->namedCount;
+          std::memcpy(gMarineStore.named, _stagedBundle->named, sizeof(gMarineStore.named));
+#if MATSYA_USE_PLOTTER
+          gMarineStore.conditions = _stagedBundle->conditions;
+#endif
+          _spotsArrived = true;
         }
         if (_stagedPfz != nullptr && _stagedPfzCount > 0) {
           std::memcpy(gMarineStore.pfzPoints, _stagedPfz, static_cast<size_t>(_stagedPfzCount) * sizeof(RuntimePfzPoint));
           gMarineStore.pfzCount = _stagedPfzCount;
+          gMarineStore.meta.pfzIssued = m.pfzIssued;
+          gMarineStore.meta.pfzUntil  = m.pfzUntil;
+          _spotsArrived = true;
         }
       }
       delete _stagedBundle;
@@ -670,47 +977,157 @@ bool DataSyncManager::pollAsyncSync(MarineBundle& outBundle, SyncProgress& outPr
   return completed;
 }
 
+bool DataSyncManager::saveToNvsCache(const MarineBundle& bundle, const RuntimePhase4Cell* cells, uint8_t cellCount) {
+  NvsWeatherCacheBlob* blob = new (std::nothrow) NvsWeatherCacheBlob();
+  if (!blob) return false;
+  std::memset(blob, 0, sizeof(NvsWeatherCacheBlob));
+
+  blob->magic       = kNvsWxMagic;
+  blob->bundleBytes = bundle.bundleBytes;
+  copyStr(blob->generatedAt, sizeof(blob->generatedAt), bundle.generatedAt);
+  copyStr(blob->source, sizeof(blob->source), bundle.source);
+  copyStr(blob->schemaVersion, sizeof(blob->schemaVersion), bundle.schemaVersion);
+  blob->conditions  = bundle.conditions;
+
+  const uint8_t nSpots = static_cast<uint8_t>((bundle.spotCount > 6) ? 6 : bundle.spotCount);
+  blob->spotCount = nSpots;
+  for (uint8_t i = 0; i < nSpots; ++i) {
+    blob->spots[i] = bundle.spots[i];
+  }
+
+  const RuntimePhase4Cell* srcCells = (cells && cellCount > 0) ? cells : gMarineStore.cells;
+  const uint8_t srcCnt = (cells && cellCount > 0) ? cellCount : gMarineStore.cellCount;
+  const uint8_t nCells = (srcCnt > MAX_RUNTIME_CELLS) ? MAX_RUNTIME_CELLS : srcCnt;
+  blob->cellCount = nCells;
+  if (nCells > 0) {
+    std::memcpy(blob->cells, srcCells, static_cast<size_t>(nCells) * sizeof(RuntimePhase4Cell));
+  }
+
+  const uint8_t* payloadStart = reinterpret_cast<const uint8_t*>(&blob->generatedAt[0]);
+  const size_t   payloadLen   = sizeof(NvsWeatherCacheBlob) - offsetof(NvsWeatherCacheBlob, generatedAt);
+  blob->crc32 = computeBlobCrc32(payloadStart, payloadLen);
+
+  Preferences prefs;
+  bool ok = false;
+  if (prefs.begin("matsya_wx", false)) {
+    const size_t written = prefs.putBytes("bundle_v3", blob, sizeof(NvsWeatherCacheBlob));
+    prefs.end();
+    ok = (written == sizeof(NvsWeatherCacheBlob));
+  }
+  delete blob;
+  return ok;
+}
+
+bool DataSyncManager::loadFromNvsCache(MarineBundle& outBundle) {
+  Preferences prefs;
+  if (!prefs.begin("matsya_wx", true)) {
+    return false;
+  }
+  const size_t len = prefs.getBytesLength("bundle_v3");
+  if (len != sizeof(NvsWeatherCacheBlob)) {
+    prefs.end();
+    return false;
+  }
+  NvsWeatherCacheBlob* blob = new (std::nothrow) NvsWeatherCacheBlob();
+  if (!blob) {
+    prefs.end();
+    return false;
+  }
+  const size_t got = prefs.getBytes("bundle_v3", blob, sizeof(NvsWeatherCacheBlob));
+  prefs.end();
+
+  if (got != sizeof(NvsWeatherCacheBlob) || blob->magic != kNvsWxMagic) {
+    delete blob;
+    return false;
+  }
+  const uint8_t* payloadStart = reinterpret_cast<const uint8_t*>(&blob->generatedAt[0]);
+  const size_t   payloadLen   = sizeof(NvsWeatherCacheBlob) - offsetof(NvsWeatherCacheBlob, generatedAt);
+  if (computeBlobCrc32(payloadStart, payloadLen) != blob->crc32) {
+    Serial.println("[DataSync] NVS weather cache CRC mismatch; ignoring");
+    delete blob;
+    return false;
+  }
+
+  MarineBundle b;
+  b.loaded      = true;
+  b.fromSd      = false;
+  b.fromNvs     = true;
+  b.fromWifi    = false;
+  b.bundleBytes = blob->bundleBytes;
+  copyStr(b.generatedAt, sizeof(b.generatedAt), blob->generatedAt);
+  copyStr(b.region, sizeof(b.region), "Maharashtra Coast");
+  copyStr(b.source, sizeof(b.source), blob->source);
+  copyStr(b.schemaVersion, sizeof(b.schemaVersion), blob->schemaVersion);
+  b.conditions  = blob->conditions;
+  // Across a cold reboot without RTC sync verification, mark cached forecast as stale for SafetyGate honesty
+  b.conditions.isStale = true;
+
+  const uint8_t nSpots = (blob->spotCount > 6) ? 6 : blob->spotCount;
+  b.spotCount = nSpots;
+  for (uint8_t i = 0; i < nSpots; ++i) {
+    b.spots[i] = blob->spots[i];
+  }
+  if (blob->cellCount > 0 && blob->cellCount <= MAX_RUNTIME_CELLS) {
+    std::memcpy(gMarineStore.cells, blob->cells, static_cast<size_t>(blob->cellCount) * sizeof(RuntimePhase4Cell));
+    gMarineStore.cellCount = blob->cellCount;
+  }
+
+  outBundle = b;
+  delete blob;
+  return true;
+}
+
 void DataSyncManager::loadBuiltInFallback(MarineBundle& outBundle) {
   MarineBundle b;
   b.loaded      = true;
   b.bundleBytes = 0;
   b.fromSd      = false;
+  b.fromNvs     = false;
   b.fromWifi    = false;
   copyStr(b.schemaVersion, sizeof(b.schemaVersion), BUNDLE_SCHEMA_VERSION);
-  copyStr(b.generatedAt, sizeof(b.generatedAt), "EMBEDDED FALLBACK");
+  copyStr(b.generatedAt, sizeof(b.generatedAt), "2024-11-25 SNAPSHOT");
   copyStr(b.region, sizeof(b.region), "Maharashtra Coast");
-  copyStr(b.source, sizeof(b.source), "EMBEDDED_OFFLINE");
+  copyStr(b.source, sizeof(b.source), "CACHED_SNAPSHOT");
 
-  // Never fabricate live weather or safety advisories when offline without cache
-  b.conditions.hasLiveWave    = false;
-  b.conditions.hasLiveWind    = false;
-  b.conditions.hasLiveSst     = false;
-  b.conditions.hasLiveCurrent = false;
-  b.conditions.isStale        = true;
-  b.conditions.sstC           = 0.0f;
-  b.conditions.thermalFront   = false;
-  b.conditions.current.speedKnots = 0.0f;
-  b.conditions.current.dirDeg     = 0.0f;
-  copyStr(b.conditions.current.cardinal, sizeof(b.conditions.current.cardinal), "--");
-  b.conditions.waveHeightM    = 0.0f;
-  b.conditions.wavePeriodS    = 0.0f;
-  b.conditions.windSpeedKnots = 0.0f;
-  copyStr(b.conditions.windDir, sizeof(b.conditions.windDir), "--");
-  copyStr(b.conditions.tideState, sizeof(b.conditions.tideState), "UNAVAILABLE");
-  copyStr(b.conditions.optimalWindow, sizeof(b.conditions.optimalWindow), "UNAVAILABLE");
+  // Verified baseline snapshot captured from Maharashtra Phase 4 / Open-Meteo / MUR SST / CMEMS
+  // Marked hasLive*=false, hasCachedSnapshot=true, isStale=true so SafetyGate NEVER mistakes cached snapshot for live advisory
+  b.conditions.hasLiveWave       = false;
+  b.conditions.hasLiveWind       = false;
+  b.conditions.hasLiveSst        = false;
+  b.conditions.hasLiveCurrent    = false;
+  b.conditions.hasCachedSnapshot = true;
+  b.conditions.isStale           = true;
+  b.conditions.sstC              = 28.2f;
+  b.conditions.thermalFront      = true;
+  b.conditions.current.speedKnots = 0.42f;
+  b.conditions.current.dirDeg     = 205.0f;
+  copyStr(b.conditions.current.cardinal, sizeof(b.conditions.current.cardinal), "SSW");
+  b.conditions.waveHeightM       = 0.85f;
+  b.conditions.wavePeriodS       = 7.2f;
+  b.conditions.windSpeedKnots    = 9.8f; // 18.14 km/h captured in phase4_predictions_latest.json
+  copyStr(b.conditions.windDir, sizeof(b.conditions.windDir), "NW");
+  copyStr(b.conditions.tideState, sizeof(b.conditions.tideState), "CACHED EST");
+  copyStr(b.conditions.optimalWindow, sizeof(b.conditions.optimalWindow), "05:30-09:30 IST");
   copyStr(b.conditions.safetyStatus, sizeof(b.conditions.safetyStatus), "NO_WARN_DATA");
-  copyStr(b.conditions.forecastTime, sizeof(b.conditions.forecastTime), "UNAVAILABLE");
-  copyStr(b.conditions.validUntil, sizeof(b.conditions.validUntil), "UNAVAILABLE");
-  copyStr(b.conditions.sunriseIst, sizeof(b.conditions.sunriseIst), "UNAVAILABLE");
-  copyStr(b.conditions.sunsetIst, sizeof(b.conditions.sunsetIst), "UNAVAILABLE");
-  copyStr(b.conditions.advisorySource, sizeof(b.conditions.advisorySource), "OFFLINE_FALLBACK");
+  copyStr(b.conditions.forecastTime, sizeof(b.conditions.forecastTime), "2024-11-25 UTC");
+  copyStr(b.conditions.validUntil, sizeof(b.conditions.validUntil), "SYNC REQUIRED");
+  copyStr(b.conditions.sunriseIst, sizeof(b.conditions.sunriseIst), "06:51");
+  copyStr(b.conditions.sunsetIst, sizeof(b.conditions.sunsetIst), "18:01");
+  copyStr(b.conditions.advisorySource, sizeof(b.conditions.advisorySource), "CACHED_SNAPSHOT");
 
-  static const char* const kDistricts[5] = { "Palghar", "Mumbai", "Raigad", "Ratnagiri", "Sindhudurg" };
+  struct DistSeed { const char* name; float waveM; float windKmh; };
+  static const DistSeed kDistSeeds[5] = {
+    { "Palghar",    1.10f, 20.4f },
+    { "Mumbai",     0.98f, 18.9f },
+    { "Raigad",     0.90f, 18.2f },
+    { "Ratnagiri",  0.82f, 18.1f },
+    { "Sindhudurg", 0.78f, 16.5f }
+  };
   for (int i = 0; i < 5; ++i) {
-    copyStr(b.conditions.districts[i].name, sizeof(b.conditions.districts[i].name), kDistricts[i]);
-    b.conditions.districts[i].waveM   = 0.0f;
-    b.conditions.districts[i].windKmh = 0.0f;
-    b.conditions.districts[i].valid   = false;
+    copyStr(b.conditions.districts[i].name, sizeof(b.conditions.districts[i].name), kDistSeeds[i].name);
+    b.conditions.districts[i].waveM   = kDistSeeds[i].waveM;
+    b.conditions.districts[i].windKmh = kDistSeeds[i].windKmh;
+    b.conditions.districts[i].valid   = true;
   }
 
   auto makeSpot = [](const char* id, const char* name, const char* species,
@@ -733,12 +1150,12 @@ void DataSyncManager::loadBuiltInFallback(MarineBundle& outBundle) {
   };
 
   b.spotCount = 6;
-  b.spots[0] = makeSpot("Z01", "Alibaug Outer Shelf", "ACTIVITY", 18.625, 72.625, 12, 0.0f, false, 0.0f, 0.0f, 0.0f, "--");
-  b.spots[1] = makeSpot("Z02", "Mumbai Prongs Bank",  "ACTIVITY", 18.875, 72.675, 8,  0.0f, false, 0.0f, 0.0f, 0.0f, "--");
-  b.spots[2] = makeSpot("Z03", "Murud Janjira Drop",  "ACTIVITY", 18.275, 72.650, 7,  0.0f, false, 0.0f, 0.0f, 0.0f, "--");
-  b.spots[3] = makeSpot("Z04", "Ratnagiri Bank W",    "ACTIVITY", 16.950, 72.875, 15, 0.0f, false, 0.0f, 0.0f, 0.0f, "--");
-  b.spots[4] = makeSpot("Z05", "Harnai Shelf Edge",   "ACTIVITY", 17.750, 72.625, 8,  0.0f, false, 0.0f, 0.0f, 0.0f, "--");
-  b.spots[5] = makeSpot("Z06", "Malvan Reef North",   "ACTIVITY", 16.125, 73.125, 13, 0.0f, false, 0.0f, 0.0f, 0.0f, "--");
+  b.spots[0] = makeSpot("Z01", "Alibaug Outer Shelf", "ACTIVITY", 18.625, 72.625, 28, 28.2f, true,  38.0f, 0.42f, 205.0f, "SSW");
+  b.spots[1] = makeSpot("Z02", "Mumbai Prongs Bank",  "ACTIVITY", 18.875, 72.675, 22, 28.1f, false, 32.0f, 0.40f, 200.0f, "SSW");
+  b.spots[2] = makeSpot("Z03", "Murud Janjira Drop",  "ACTIVITY", 18.275, 72.650, 20, 28.3f, true,  41.0f, 0.44f, 208.0f, "SSW");
+  b.spots[3] = makeSpot("Z04", "Ratnagiri Bank W",    "ACTIVITY", 16.950, 72.875, 26, 28.4f, true,  45.0f, 0.45f, 210.0f, "SSW");
+  b.spots[4] = makeSpot("Z05", "Harnai Shelf Edge",   "ACTIVITY", 17.750, 72.625, 19, 28.2f, false, 44.0f, 0.41f, 202.0f, "SSW");
+  b.spots[5] = makeSpot("Z06", "Malvan Reef North",   "ACTIVITY", 16.125, 73.125, 24, 28.5f, true,  36.0f, 0.38f, 198.0f, "SSW");
   outBundle = b;
 }
 

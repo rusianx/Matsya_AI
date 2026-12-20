@@ -449,9 +449,8 @@ void loop() {
         } else {
           MatsyaChartplotterUI::handleKey(gUiState, MKEY_LONG_PREV, gBundle.spotCount);
           if (gUiState.screen == MSCR_MARINE_CHART && gUiState.activeOverlay == MOVL_NONE) {
-            gUiState.selectedCellIdx = static_cast<uint8_t>(
-                gMarineStore.findNearestCell(gNav.gps().latitude, gNav.gps().longitude));
-            gChartUi.showToast("MAP", "Centered on Boat", MTOAST_INFO, 1600UL);
+            static const char* const kZoomNames[3] = { "Z1 Full Coast", "Z2 Regional 25km", "Z3 Local 10km" };
+            gChartUi.showToast("CHART ZOOM", kZoomNames[gUiState.chartZoomIdx % 3], MTOAST_INFO, 1400UL);
           } else if (gUiState.screen == MSCR_HOTSPOTS && gUiState.activeOverlay == MOVL_NONE) {
             syncHotspotSelectionFromCursor();
             gChartUi.showToast("FILTER", MarineRuntimeStore::filterLabel(gUiState.filterMode), MTOAST_INFO, 1400UL);
@@ -483,7 +482,11 @@ void loop() {
         } else {
           MatsyaChartplotterUI::handleKey(gUiState, MKEY_LONG_NEXT, gBundle.spotCount);
           if (gUiState.screen == MSCR_MARINE_CHART && gUiState.activeOverlay == MOVL_NONE) {
-            gChartUi.showToast("MAP", gUiState.panMode ? "Pan mode ON" : "Cell select mode", MTOAST_INFO, 1600UL);
+            if (!gUiState.panMode) {
+              gUiState.selectedCellIdx = static_cast<uint8_t>(
+                  gMarineStore.findNearestCell(gNav.gps().latitude, gNav.gps().longitude));
+            }
+            gChartUi.showToast("MAP", gUiState.panMode ? "Pan mode ON" : "Centered on Boat", MTOAST_INFO, 1500UL);
           } else if (gUiState.screen == MSCR_HOTSPOTS && gUiState.activeOverlay == MOVL_NONE) {
             syncHotspotSelectionFromCursor();
             gChartUi.showToast("FILTER", MarineRuntimeStore::filterLabel(gUiState.filterMode), MTOAST_INFO, 1400UL);
@@ -551,6 +554,9 @@ void loop() {
           gUiState.overlayCursor = (gUiState.overlayCursor + 1) % 2;
         } else if (gUiState.screen == MSCR_HARBOUR_SYNC) {
           triggerWifiSyncWorkflow();
+        } else if (gUiState.screen == MSCR_COMPASS_CAL) {
+          gNav.startCompassCalibration();
+          gChartUi.showToast("COMPASS", "Rotate figure-8 for 10s", MTOAST_INFO, 1800UL);
         } else if (gUiState.activeOverlay == MOVL_NONE &&
                    gUiState.screen == MSCR_DISPLAY_SYS &&
                    gUiState.sysCursor == 19) {
@@ -559,10 +565,17 @@ void loop() {
           gUiState.overlayCursor = 0;
           gChartUi.showToast("MAN OVERBOARD", "MOB locked to NVS!", MTOAST_CRIT, 3200UL);
         } else {
+          const MatsyaScreen prevScreen = gUiState.screen;
+          const bool prevPan = gUiState.panMode;
           if (gUiState.screen == MSCR_HOTSPOTS) {
             syncHotspotSelectionFromCursor();
           }
           MatsyaChartplotterUI::handleKey(gUiState, MKEY_LOCK, gBundle.spotCount);
+          if (prevScreen == MSCR_APP_GRID && gUiState.screen == MSCR_COMPASS_CAL) {
+            gNav.startCompassCalibration();
+          } else if (prevScreen == MSCR_MARINE_CHART && !prevPan) {
+            gChartUi.showToast("TARGET", gUiState.targetLocked ? "Target cell LOCKED" : "Target UNLOCKED", MTOAST_INFO, 1200UL);
+          }
         }
         forceRedraw = true;
       }

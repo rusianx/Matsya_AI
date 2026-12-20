@@ -1,0 +1,197 @@
+[
+ {
+  "config": {
+   "width": 32,
+   "layers": 1,
+   "steps": 14,
+   "lr": 0.001,
+   "drop": 0.1,
+   "decay": 0.001,
+   "weight": 0.5
+  },
+  "val_pr_auc": 0.42064794028603025,
+  "rounds": 4
+ },
+ {
+  "config": {
+   "width": 16,
+   "layers": 1,
+   "steps": 7,
+   "lr": 0.0018150704903511325,
+   "drop": 0.4,
+   "decay": 0.001,
+   "weight": 1.0
+  },
+  "val_pr_auc": 0.412736127134991,
+  "rounds": 9
+ },
+ {
+  "config": {
+   "width": 16,
+   "layers": 2,
+   "steps": 14,
+   "lr": 0.0010590954832266242,
+   "drop": 0.4,
+   "decay": 1e-05,
+   "weight": 0.0
+  },
+  "val_pr_auc": 0.41398275583709515,
+  "rounds": 17
+ },
+ {
+  "config": {
+   "width": 16,
+   "layers": 2,
+   "steps": 14,
+   "lr": 0.00036899444643293813,
+   "drop": 0.4,
+   "decay": 1e-05,
+   "weight": 1.0
+  },
+  "val_pr_auc": 0.403645407406387,
+  "rounds": 11
+ },
+ {
+  "config": {
+   "width": 32,
+   "layers": 2,
+   "steps": 7,
+   "lr": 0.00036003910970665623,
+   "drop": 0.0,
+   "decay": 0.001,
+   "weight": 0.0
+  },
+  "val_pr_auc": 0.41291094119483246,
+  "rounds": 19
+ },
+ {
+  "config": {
+   "width": 16,
+   "layers": 1,
+   "steps": 14,
+   "lr": 0.0027116080972676717,
+   "drop": 0.2,
+   "decay": 0.001,
+   "weight": 0.0
+  },
+  "val_pr_auc": 0.4239814118527643,
+  "rounds": 18
+ },
+ {
+  "config": {
+   "width": 16,
+   "layers": 1,
+   "steps": 14,
+   "lr": 0.0013541020769285118,
+   "drop": 0.2,
+   "decay": 1e-05,
+   "weight": 0.0
+  },
+  "val_pr_auc": 0.42947985166727476,
+  "rounds": 33
+ },
+ {
+  "config": {
+   "width": 48,
+   "layers": 2,
+   "steps": 7,
+   "lr": 0.0017575313404014005,
+   "drop": 0.1,
+   "decay": 1e-05,
+   "weight": 0.0
+  },
+  "val_pr_auc": 0.4214302196882289,
+  "rounds": 5
+ },
+ {
+  "config": {
+   "width": 32,
+   "layers": 1,
+   "steps": 7,
+   "lr": 0.0009250522321617862,
+   "drop": 0.4,
+   "decay": 0.001,
+   "weight": 0.0
+  },
+  "val_pr_auc": 0.42710524697715724,
+  "rounds": 17
+ },
+ {
+  "config": {
+   "width": 32,
+   "layers": 2,
+   "steps": 7,
+   "lr": 0.0011209435378410812,
+   "drop": 0.2,
+   "decay": 0.001,
+   "weight": 1.0
+  },
+  "val_pr_auc": 0.40650095976265843,
+  "rounds": 4
+ },
+ {
+  "config": {
+   "width": 32,
+   "layers": 1,
+   "steps": 14,
+   "lr": 0.0006185344798382903,
+   "drop": 0.4,
+   "decay": 0.001,
+   "weight": 0.0
+  },
+  "val_pr_auc": 0.42361186528150174,
+  "rounds": 21
+ },
+ {
+  "config": {
+   "width": 16,
+   "layers": 2,
+   "steps": 7,
+   "lr": 0.001125111270696764,
+   "drop": 0.0,
+   "decay": 0.01,
+   "weight": 0.5
+  },
+  "val_pr_auc": 0.4121207513744025,
+  "rounds": 5
+ },
+ {
+  "config": {
+   "width": 32,
+   "layers": 1,
+   "steps": 14,
+   "lr": 0.002878677710687775,
+   "drop": 0.1,
+   "decay": 0.01,
+   "weight": 1.0
+  },
+  "val_pr_auc": 0.41277336940956416,
+  "rounds": 4
+ },
+ {
+  "config": {
+   "width": 48,
+   "layers": 1,
+   "steps": 14,
+   "lr": 0.0013880227382544663,
+   "drop": 0.0,
+   "decay": 0.01,
+   "weight": 0.5
+  },
+  "val_pr_auc": 0.42512797947894043,
+  "rounds": 5
+ },
+ {
+  "config": {
+   "width": 16,
+   "layers": 1,
+   "steps": 14,
+   "lr": 0.0016266397072557618,
+   "drop": 0.2,
+   "decay": 0.001,
+   "weight": 1.0
+  },
+  "val_pr_auc": 0.41440435726615593,
+  "rounds": 6
+ }
+]

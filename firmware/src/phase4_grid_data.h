@@ -24,6 +24,8 @@ struct PfzPointEntry {
   float       lon;
 };
 
+// prediction_timestamp of the snapshot: 2026-11-25T21:37:48Z. Its data_freshness_status is STALE.
+static constexpr uint32_t PHASE4_PREDICTED_AT = 1795642668UL;
 static constexpr uint8_t PHASE4_CELL_COUNT = 97;
 static const Phase4CellEntry kPhase4Cells[PHASE4_CELL_COUNT] = {
   { 17.375f, 72.375f, 282, 64, 3, 1040 },
@@ -125,17 +127,21 @@ static const Phase4CellEntry kPhase4Cells[PHASE4_CELL_COUNT] = {
   { 15.625f, 73.875f, 4, 1, 0, 402 },
 };
 
-static constexpr uint8_t LANDING_CENTRE_COUNT = 9;
+// Positions from backend/app/core/landing_centres.py (an earlier table here was up to 140 km off).
+// The plotter's translated names follow this order: see kHarbourName in plotter/ui_core.cpp.
+static constexpr uint8_t LANDING_CENTRE_COUNT = 11;
 static const LandingCentreEntry kLandingCentres[LANDING_CENTRE_COUNT] = {
-  { "Mumbai - Sassoon Dock", "Mumbai", 19.0760f, 72.8777f },
-  { "Mumbai - Versova", "Mumbai", 18.9388f, 72.8354f },
-  { "Palghar - Arnala", "Palghar", 19.2183f, 72.8145f },
-  { "Ratnagiri - Mirkarwada", "Ratnagiri", 18.2513f, 73.2698f },
-  { "Ratnagiri - Harnai", "Ratnagiri", 17.6835f, 73.3011f },
-  { "Sindhudurg - Malvan", "Sindhudurg", 16.0600f, 73.4700f },
-  { "Sindhudurg - Devgad", "Sindhudurg", 15.7280f, 73.5150f },
-  { "Raigad - Alibaug", "Raigad", 18.7495f, 72.8242f },
-  { "Palghar - Satpati", "Palghar", 19.8135f, 72.7557f },
+  { "Raigad - Alibag", "Raigad", 18.6416f, 72.8722f },
+  { "Raigad - Murud", "Raigad", 18.3269f, 72.9645f },
+  { "Mumbai - Sassoon Dock", "Mumbai", 18.9172f, 72.8258f },
+  { "Mumbai - Versova", "Mumbai", 19.1334f, 72.8146f },
+  { "Thane - Uttan", "Thane", 19.2708f, 72.7858f },
+  { "Palghar - Arnala", "Palghar", 19.4589f, 72.7483f },
+  { "Palghar - Satpati", "Palghar", 19.7258f, 72.7058f },
+  { "Ratnagiri - Harnai", "Ratnagiri", 17.8131f, 73.0908f },
+  { "Ratnagiri - Mirkarwada", "Ratnagiri", 16.9958f, 73.2758f },
+  { "Sindhudurg - Malvan", "Sindhudurg", 16.0632f, 73.4682f },
+  { "Sindhudurg - Vengurla", "Sindhudurg", 15.8617f, 73.6267f },
 };
 
 static constexpr uint8_t PFZ_SAMPLE_COUNT = 18;

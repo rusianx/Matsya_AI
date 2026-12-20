@@ -19,6 +19,7 @@ Welcome to the technical documentation for **MatsyaAI Maharashtra**, a marine de
 | [FEATURE_IMPLEMENTATION.md](./guides/FEATURE_IMPLEMENTATION.md) | Guides | End-to-end feature traceability across frontend and backend |
 | [TESTING_AND_PERFORMANCE.md](./guides/TESTING_AND_PERFORMANCE.md) | Guides | Test suites, verification results, and operational limits |
 | [ALGORITHMS_AND_LOGIC.md](./science/ALGORITHMS_AND_LOGIC.md) | Science | Geodesy, PDF parsing, causal ML, and SafetyGate logic |
+| [ALGORITHM_COMPARISON_STUDY.md](./science/ALGORITHM_COMPARISON_STUDY.md) | Science | Seven algorithms compared on the project's data, and why XGBoost is used |
 | [DATA_SOURCES.md](./science/DATA_SOURCES.md) | Science | Verified oceanographic, meteorological, and AIS sources |
 | [PHASE3_EVALUATION_REPORT.md](./science/PHASE3_EVALUATION_REPORT.md) | Science | Phase 3 XGBoost scientific evaluation and calibration metrics |
 | [IMPROVEMENT_RECOMMENDATIONS.md](./science/IMPROVEMENT_RECOMMENDATIONS.md) | Science | Technical evaluation and roadmap |

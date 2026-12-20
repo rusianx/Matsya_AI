@@ -16,6 +16,8 @@ struct MobState {
   uint8_t  utcMin;
   float    distMeters;
   float    bearingDeg;
+  bool     posKnown;     // false: no position was available, lat/lon are meaningless
+  bool     posWasOld;    // saved from the last known position, not a live fix
 };
 
 struct AnchorWatchState {
@@ -56,6 +58,8 @@ struct TripStats {
   double   lastLon;
   bool     hasLastFix;
   uint32_t lastTickMs;
+  uint32_t lastStepMs;   // when lastLat/lastLon was taken
+  uint32_t startEpoch;   // UTC, 0 until the clock is known
 };
 
 class MarineFeaturesManager {
@@ -77,6 +81,7 @@ public:
   const AnchorWatchState& anchor() const { return anchor_; }
 
   // 16-slot Waypoint Manager
+  int8_t addWaypoint(double lat, double lon, uint8_t kind, const char* prefix, bool sdReady);
   int8_t addWaypointAtBoat(const GpsFix& gps, const char* prefix, bool sdReady);
   bool   deleteWaypoint(uint8_t idx, bool sdReady);
   void   selectWaypoint(int8_t idx);
@@ -92,6 +97,11 @@ public:
 
   // Trip Computer
   const TripStats& trip() const { return trip_; }
+  void pauseTrip(bool paused) { trip_.tracking = !paused; }
+  void setTripStart(uint32_t epoch) { if (!trip_.startEpoch) trip_.startEpoch = epoch; }
+  // Power-cut recovery: continue an earlier trip and its track. Timers restart from now.
+  void restoreTrip(const TripStats& t);
+  void restoreTrackPoint(const TrackPoint& p);
 
 private:
   MobState         mob_;

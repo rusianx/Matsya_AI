@@ -37,29 +37,29 @@ static const MatsyaPalette kMatsyaPalettes[3] = {
     0x0C4C, // pfzDot (#0F8A66)
     0x919D  // mpaPurple (#9333EA)
   },
-  // 1: MATSYA_THEME_DARK (NIGHT) — High-contrast Garmin midnight marine palette
+  // 1: MATSYA_THEME_DARK (NIGHT) — Garmin Marine Pro obsidian & nautical slate palette
   {
-    0x0042, // bg (deep midnight navy)
-    0x08C5, // surface (dark marine slate)
-    0x1148, // surfaceMuted
-    0x0863, // topbar
-    0x220B, // border
-    0xFFFF, // text (crisp pure white)
+    0x0842, // bg (#080C14 deep obsidian marine slate)
+    0x10E5, // surface (#101D2C elevated Garmin instrument card)
+    0x1987, // surfaceMuted (#18303C crisp card header / tile well)
+    0x08A4, // topbar (#081522 deep helm status bar)
+    0x2A6C, // border (#294D63 crisp steel-blue hairline border)
+    0xFFFF, // text (crisp pure sunlight white)
     0x9D9A, // muted (cool slate blue-grey)
-    0x2DFD, // primary (vivid Garmin cyan)
+    0x363F, // primary (high-luminance Garmin cyan)
     0x09AD, // primaryBg
-    0x16B0, // success
+    0x1EC9, // success (crisp emerald green)
     0x0A46, // successBg
-    0xFC22, // warn (amber)
-    0xFA28, // danger (coral red)
-    0x0084, // ocean (deep Arabian Sea navy)
-    0x1923, // land (dark olive-charcoal topography)
-    0x9CB0, // coast (crisp warm shoreline highlight)
-    0x2DFD, // gridHigh
-    0x1B94, // gridMod
+    0xFD22, // warn (vivid amber)
+    0xFA28, // danger (coral emergency red)
+    0x00A5, // ocean (rich deep Arabian Sea navy)
+    0x1964, // land (distinct coastal olive-charcoal terrain)
+    0x6E8E, // coast (crisp sunlight-legible shoreline contour)
+    0x363F, // gridHigh (vivid cyan hotspot hatch)
+    0x1C36, // gridMod
     0x1249, // gridLow
     0x1988, // gridEmpty
-    0x17B2, // pfzDot
+    0x1FC9, // pfzDot (emerald PFZ beacon)
     0xB39F  // mpaPurple
   },
   // 2: MATSYA_THEME_RED (RED) — Pure black background with red night-vision graphics
@@ -217,6 +217,7 @@ MatsyaUiState MatsyaChartplotterUI::makeDefaultState() {
   st.theme            = MATSYA_THEME_DARK;
   st.alerts           = MALERT_NONE;
   st.faultPreviewMask = MALERT_NONE;
+  st.appGridCursor    = 0; // Tile 0 = Marine Chart
   st.selectedCellIdx  = 0; // Highest probability Phase 4 cell (28.2%)
   st.selectedSpotIdx  = 0;
   st.filterMode       = MFILT_ALL;
@@ -293,7 +294,11 @@ void MatsyaChartplotterUI::handleKey(MatsyaUiState& st, MatsyaUiKey key, size_t 
   }
   if (key == MKEY_PAGE) {
     st.panMode = false;
-    st.screen = (MatsyaScreen)(((uint8_t)st.screen + 1) % MSCR_COUNT);
+    if (st.screen == MSCR_APP_GRID) {
+      st.screen = MSCR_MARINE_CHART;
+    } else {
+      st.screen = MSCR_APP_GRID;
+    }
     return;
   }
 
@@ -302,8 +307,32 @@ void MatsyaChartplotterUI::handleKey(MatsyaUiState& st, MatsyaUiKey key, size_t 
       if (key == MKEY_LOCK) st.screen = MSCR_MARINE_CHART;
       else if (key == MKEY_LONG_PREV) { st.activeOverlay = MOVL_SAFETY; st.overlayCursor = 0; }
       else if (key == MKEY_LONG_NEXT) { st.activeOverlay = MOVL_MARINE_TOOLS; st.overlayCursor = 0; st.toolsTab = 0; }
-      else if (key == MKEY_NEXT) st.screen = MSCR_OVERVIEW;
-      else if (key == MKEY_PREV) st.screen = MSCR_SEA_CONDITIONS;
+      else if (key == MKEY_NEXT || key == MKEY_PREV) st.screen = MSCR_APP_GRID;
+      break;
+
+    case MSCR_APP_GRID:
+      if (key == MKEY_PREV) {
+        st.appGridCursor = (st.appGridCursor == 0) ? 8 : (st.appGridCursor - 1);
+      } else if (key == MKEY_NEXT) {
+        st.appGridCursor = (st.appGridCursor + 1) % 9;
+      } else if (key == MKEY_LONG_PREV) {
+        st.appGridCursor = (st.appGridCursor + 6) % 9;
+      } else if (key == MKEY_LONG_NEXT) {
+        st.appGridCursor = (st.appGridCursor + 3) % 9;
+      } else if (key == MKEY_LOCK) {
+        switch (st.appGridCursor % 9) {
+          case 0: st.screen = MSCR_MARINE_CHART; break;
+          case 1: st.screen = MSCR_COMPASS_NAV; break;
+          case 2: st.screen = MSCR_HOTSPOTS; break;
+          case 3: st.screen = MSCR_SEA_CONDITIONS; break;
+          case 4: st.screen = MSCR_OVERVIEW; break;
+          case 5: st.activeOverlay = MOVL_MARINE_TOOLS; st.overlayCursor = 0; st.toolsTab = 0; break;
+          case 6: st.screen = MSCR_HARBOUR_SYNC; break;
+          case 7: st.screen = MSCR_COMPASS_CAL; break;
+          case 8:
+          default: st.screen = MSCR_DISPLAY_SYS; break;
+        }
+      }
       break;
 
     case MSCR_OVERVIEW:
@@ -316,11 +345,16 @@ void MatsyaChartplotterUI::handleKey(MatsyaUiState& st, MatsyaUiKey key, size_t 
 
     case MSCR_MARINE_CHART:
       if (key == MKEY_LONG_PREV) {
+        st.chartZoomIdx = (st.chartZoomIdx + 1) % 3;
         st.panMode      = false;
         st.panLatOffset = 0.0f;
         st.panLonOffset = 0.0f;
       } else if (key == MKEY_LONG_NEXT) {
         st.panMode = !st.panMode;
+        if (!st.panMode) {
+          st.panLatOffset = 0.0f;
+          st.panLonOffset = 0.0f;
+        }
       } else if (st.panMode) {
         float step = (st.chartZoomIdx == 0) ? 0.35f : ((st.chartZoomIdx == 1) ? 0.22f : 0.12f);
         if (key == MKEY_PREV)      st.panLatOffset += step;
@@ -333,7 +367,7 @@ void MatsyaChartplotterUI::handleKey(MatsyaUiState& st, MatsyaUiKey key, size_t 
         } else if (key == MKEY_NEXT) {
           st.selectedCellIdx = (st.selectedCellIdx + 1) % cnt;
         } else if (key == MKEY_LOCK) {
-          st.chartZoomIdx = (st.chartZoomIdx + 1) % 3;
+          st.targetLocked = !st.targetLocked;
         }
       }
       break;
@@ -476,6 +510,7 @@ void MatsyaChartplotterUI::drawPass(int16_t oy,
   } else {
     switch (st.screen) {
       case MSCR_HOME:           drawHomeScreen(oy, st, pal, gps, compass); break;
+      case MSCR_APP_GRID:       drawAppGridScreen(oy, st, pal, bundle, gps, compass); break;
       case MSCR_OVERVIEW:       drawOverviewScreen(oy, st, pal, bundle, gps); break;
       case MSCR_MARINE_CHART:   drawMarineChartScreen(oy, st, pal, bundle, gps, compass, nav); break;
       case MSCR_HOTSPOTS:       drawHotspotsScreen(oy, st, pal, gps); break;
@@ -573,11 +608,11 @@ void MatsyaChartplotterUI::drawToastOverlay(int16_t oy, const MatsyaPalette& pal
 }
 
 void MatsyaChartplotterUI::drawSafetyBanner(int16_t oy, const MatsyaUiState& st, const MatsyaPalette& pal) {
-  (void)st;
   const SafetyAlertRecord* top = gSafetyGate.highestUnacked();
   if (!top || top->severity < SG_WARNING) return;
 
-  const int16_t sy = 24 - oy;
+  const int16_t baseY = (st.screen == MSCR_MARINE_CHART) ? 50 : 24;
+  const int16_t sy = baseY - oy;
   if (sy >= MATSYA_STRIP_H || sy + 16 <= 0) return;
 
   const uint16_t bg = (top->severity == SG_CRITICAL) ? pal.danger : pal.warn;
@@ -956,34 +991,49 @@ void MatsyaChartplotterUI::drawTopbar(int16_t oy,
   _strip.fillRect(0, -oy, MATSYA_TFT_W, 24, pal.topbar);
   _strip.drawFastHLine(0, 23 - oy, MATSYA_TFT_W, pal.border);
 
-  // Small blue ocean brand mark + "MatsyaAI / Page" matching AppShell.tsx
-  _strip.fillRect(5, 5 - oy, 14, 14, pal.primary);
-  _strip.setTextDatum(MC_DATUM);
-  _strip.setTextColor(0xFFFF, pal.primary);
-  _strip.drawString("M", 12, 12 - oy, 1);
+  // Garmin Marine Pro rounded navigation badge + Font 2 (16px) high-legibility page title
+  _strip.fillRoundRect(4, 4 - oy, 16, 16, 3, pal.primary);
+  const uint16_t iconFg = (st.theme == MATSYA_THEME_DARK) ? 0x0042 : 0xFFFF;
+  _strip.fillTriangle(12, 6 - oy, 8, 16 - oy, 16, 16 - oy, iconFg);
 
   _strip.setTextDatum(ML_DATUM);
   _strip.setTextColor(pal.text, pal.topbar);
-  _strip.drawString("MatsyaAI", 23, 12 - oy, 1);
-  _strip.setTextColor(pal.muted, pal.topbar);
-  _strip.drawString("/", 73, 12 - oy, 1);
-  _strip.setTextColor(pal.text, pal.topbar);
-  _strip.drawString(pageName, 80, 12 - oy, 1);
+  _strip.drawString(pageName, 25, 12 - oy, 2);
 
-  const uint8_t effAlerts = st.alerts | st.faultPreviewMask;
-  const char* bTxt = badgeText;
+  // Live GPS fix indicator dot/pill + Context badge (QA faultPreviewMask overrides only when explicitly testing faults)
+  const char* bTxt = badgeText ? badgeText : "OK";
   uint16_t bCol = badgeCol;
-  if ((effAlerts & MALERT_NO_GPS) || !gps.valid)        { bTxt = "NO GPS";  bCol = pal.danger; }
-  else if (effAlerts & MALERT_NO_COMPASS)               { bTxt = "NO MAG";  bCol = pal.warn; }
-  else if (effAlerts & MALERT_BAD_BUNDLE)               { bTxt = "BAD JSON";bCol = pal.danger; }
-  else if (effAlerts & MALERT_NO_WIFI)                  { bTxt = "NO WIFI"; bCol = pal.warn; }
-  else if ((effAlerts & MALERT_NO_SD) || !st.sdPresent) { bTxt = "NO SD";   bCol = pal.warn; }
+  if (st.faultPreviewMask != MALERT_NONE) {
+    if (st.faultPreviewMask & MALERT_NO_GPS)          { bTxt = "QA:NOGPS"; bCol = pal.danger; }
+    else if (st.faultPreviewMask & MALERT_NO_COMPASS) { bTxt = "QA:NOMAG"; bCol = pal.warn; }
+    else if (st.faultPreviewMask & MALERT_BAD_BUNDLE) { bTxt = "QA:JSON";  bCol = pal.danger; }
+    else if (st.faultPreviewMask & MALERT_NO_WIFI)    { bTxt = "QA:WIFI";  bCol = pal.warn; }
+    else if (st.faultPreviewMask & MALERT_NO_SD)      { bTxt = "QA:NOSD";  bCol = pal.warn; }
+  }
 
   int16_t bw = (int16_t)strlen(bTxt) * 6 + 10;
-  _strip.fillRect(MATSYA_TFT_W - bw - 4, 5 - oy, bw, 14, bCol);
+  int16_t bx = MATSYA_TFT_W - bw - 4;
+
+  // Compact GPS status pill to the left of the context badge
+  const uint16_t gpsCol = gps.valid ? pal.success : pal.warn;
+  char gTxt[8];
+  if (gps.valid) snprintf(gTxt, sizeof(gTxt), "G:%u", (unsigned)gps.satellites);
+  else           snprintf(gTxt, sizeof(gTxt), "GPS");
+  int16_t gw = (int16_t)strlen(gTxt) * 6 + 8;
+  int16_t gx = bx - gw - 4;
+  if (gx >= 122) {
+    _strip.fillRoundRect(gx, 5 - oy, gw, 14, 2, pal.surfaceMuted);
+    _strip.drawRoundRect(gx, 5 - oy, gw, 14, 2, gpsCol);
+    _strip.setTextDatum(MC_DATUM);
+    _strip.setTextColor(gpsCol, pal.surfaceMuted);
+    _strip.drawString(gTxt, gx + gw / 2, 12 - oy, 1);
+  }
+
+  _strip.fillRoundRect(bx, 5 - oy, bw, 14, 2, bCol);
   _strip.setTextDatum(MC_DATUM);
-  _strip.setTextColor(0xFFFF, bCol);
-  _strip.drawString(bTxt, MATSYA_TFT_W - bw / 2 - 4, 12 - oy, 1);
+  const uint16_t bFg = (bCol == pal.primary && st.theme == MATSYA_THEME_DARK) ? 0x0042 : 0xFFFF;
+  _strip.setTextColor(bFg, bCol);
+  _strip.drawString(bTxt, bx + bw / 2, 12 - oy, 1);
 }
 
 void MatsyaChartplotterUI::drawHomeScreen(int16_t oy,
@@ -1105,7 +1155,7 @@ void MatsyaChartplotterUI::drawHomeScreen(int16_t oy,
       _strip.drawRoundRect(30, cty, MATSYA_TFT_W - 60, 32, 6, ctaBorder);
       _strip.setTextDatum(MC_DATUM);
       _strip.setTextColor(titleCol, ctaBg);
-      _strip.drawString("ENTER PLATFORM  >", MATSYA_TFT_W / 2, cty + 16, 2);
+      _strip.drawString("ENTER CHART  >", MATSYA_TFT_W / 2, cty + 16, 2);
     }
 
     // 7. Compact Hardware Readiness Card (honest live state)
@@ -1114,10 +1164,10 @@ void MatsyaChartplotterUI::drawHomeScreen(int16_t oy,
       _strip.fillRoundRect(10, hy, MATSYA_TFT_W - 20, 36, 4, ctaBg);
       _strip.drawRoundRect(10, hy, MATSYA_TFT_W - 20, 36, 4, pal.border);
       char l1[38], l2[38];
-      snprintf(l1, sizeof(l1), "GPS:%s  MAG:%s  SD:%s",
+      snprintf(l1, sizeof(l1), "GPS:%s  MAG:%s  FLASH:%s",
                gps.valid ? "FIX" : "WAIT",
                compass.sensorReady ? "OK" : "NO",
-               st.sdPresent ? "OK" : "OFF");
+               st.sdPresent ? "SD+NVS" : "NVS");
       snprintf(l2, sizeof(l2), "%u Cells | %u PFZ | FW v%s",
                (unsigned)gMarineStore.cellCount,
                (unsigned)gMarineStore.pfzCount,
@@ -1130,7 +1180,153 @@ void MatsyaChartplotterUI::drawHomeScreen(int16_t oy,
     }
   }
 
-  drawSoftKeyBar(oy, st, pal, "PRV:WTH", "NXT:OVW", "LCK:ENT", "PAG:NXT");
+  drawSoftKeyBar(oy, st, pal, "< APPS", "APPS >", "CHART", "APPS");
+}
+
+void MatsyaChartplotterUI::drawAppIcon(int16_t cx,
+                                       int16_t cy,
+                                       uint8_t iconIdx,
+                                       uint16_t accent,
+                                       uint16_t fg,
+                                       uint16_t bg) {
+  (void)bg;
+  switch (iconIdx % 9) {
+    case 0: // Marine Chart: coastline + target crosshair
+      _strip.drawRoundRect(cx - 12, cy - 10, 24, 20, 3, accent);
+      _strip.drawLine(cx + 3, cy - 9, cx + 6, cy - 2, fg);
+      _strip.drawLine(cx + 6, cy - 2, cx + 9, cy + 9, fg);
+      _strip.drawCircle(cx - 3, cy + 1, 4, accent);
+      _strip.drawFastHLine(cx - 8, cy + 1, 11, accent);
+      _strip.drawFastVLine(cx - 3, cy - 4, 11, accent);
+      break;
+    case 1: // Steer & Compass: rose + north/south diamond needle
+      _strip.drawCircle(cx, cy, 11, accent);
+      _strip.fillTriangle(cx, cy - 8, cx - 3, cy, cx + 3, cy, fg);
+      _strip.drawTriangle(cx, cy + 8, cx - 3, cy, cx + 3, cy, accent);
+      break;
+    case 2: // AI Fishing Zones: fish silhouette + hotspot frame
+      _strip.fillRoundRect(cx - 8, cy - 4, 14, 8, 4, accent);
+      _strip.fillTriangle(cx + 5, cy, cx + 11, cy - 5, cx + 11, cy + 5, accent);
+      _strip.fillCircle(cx - 4, cy - 1, 1, 0x0000);
+      _strip.drawLine(cx - 12, cy - 9, cx - 7, cy - 9, fg);
+      _strip.drawLine(cx - 12, cy - 9, cx - 12, cy - 4, fg);
+      break;
+    case 3: // Sea & Weather: double wave + wind arrow
+      for (int16_t dx = -10; dx <= 6; dx += 8) {
+        _strip.drawLine(cx + dx, cy + 3, cx + dx + 4, cy - 1, accent);
+        _strip.drawLine(cx + dx + 4, cy - 1, cx + dx + 8, cy + 3, accent);
+        _strip.drawLine(cx + dx, cy + 8, cx + dx + 4, cy + 4, fg);
+        _strip.drawLine(cx + dx + 4, cy + 4, cx + dx + 8, cy + 8, fg);
+      }
+      _strip.drawFastHLine(cx - 9, cy - 6, 14, fg);
+      _strip.fillTriangle(cx + 8, cy - 6, cx + 4, cy - 9, cx + 4, cy - 3, fg);
+      break;
+    case 4: // SafetyGate Overview: shield + check
+      _strip.drawLine(cx, cy - 10, cx - 10, cy - 6, accent);
+      _strip.drawLine(cx, cy - 10, cx + 10, cy - 6, accent);
+      _strip.drawLine(cx - 10, cy - 6, cx - 8, cy + 3, accent);
+      _strip.drawLine(cx + 10, cy - 6, cx + 8, cy + 3, accent);
+      _strip.drawLine(cx - 8, cy + 3, cx, cy + 10, accent);
+      _strip.drawLine(cx + 8, cy + 3, cx, cy + 10, accent);
+      _strip.drawLine(cx - 4, cy, cx - 1, cy + 4, fg);
+      _strip.drawLine(cx - 1, cy + 4, cx + 5, cy - 3, fg);
+      break;
+    case 5: // Mariner Tools: nautical anchor
+      _strip.drawCircle(cx, cy - 7, 3, fg);
+      _strip.drawFastVLine(cx, cy - 4, 13, accent);
+      _strip.drawFastHLine(cx - 5, cy - 1, 11, accent);
+      _strip.drawLine(cx - 8, cy + 4, cx, cy + 9, fg);
+      _strip.drawLine(cx + 8, cy + 4, cx, cy + 9, fg);
+      break;
+    case 6: // Harbour Wi-Fi Sync: radio arcs + node
+      _strip.fillCircle(cx, cy + 6, 2, fg);
+      _strip.drawCircleHelper(cx, cy + 6, 6, 0x03, accent);
+      _strip.drawCircleHelper(cx, cy + 6, 11, 0x03, accent);
+      _strip.drawFastVLine(cx + 9, cy - 8, 9, fg);
+      _strip.fillTriangle(cx + 9, cy + 3, cx + 6, cy - 1, cx + 12, cy - 1, fg);
+      break;
+    case 7: // Compass Calibration: figure-8 dual loops
+      _strip.drawCircle(cx - 5, cy, 5, accent);
+      _strip.drawCircle(cx + 5, cy, 5, fg);
+      _strip.fillCircle(cx, cy, 2, accent);
+      break;
+    case 8:
+    default: // Layers & System Settings: 3 instrument sliders
+      for (int r = -1; r <= 1; ++r) {
+        int16_t ry = cy + r * 6;
+        _strip.drawFastHLine(cx - 10, ry, 21, accent);
+        int16_t kx = cx + ((r == 0) ? 4 : -4);
+        _strip.fillRect(kx - 2, ry - 2, 5, 5, fg);
+      }
+      break;
+  }
+}
+
+void MatsyaChartplotterUI::drawAppGridScreen(int16_t oy,
+                                             const MatsyaUiState& st,
+                                             const MatsyaPalette& pal,
+                                             const MarineBundle& bundle,
+                                             const GpsFix& gps,
+                                             const CompassState& compass) {
+  char posBadge[10];
+  const uint8_t sel = st.appGridCursor % 9;
+  snprintf(posBadge, sizeof(posBadge), "%u / 9", (unsigned)(sel + 1));
+  drawTopbar(oy, st, pal, gps, "Apps Menu", posBadge, pal.primary);
+
+  static const char* const kAppTitles[9] = {
+    "Chart", "Steer", "AI Zones",
+    "Weather", "Safety", "Tools",
+    "Sync", "Calibrate", "Settings"
+  };
+
+  const SeaConditions& c = bundle.conditions;
+  const bool hasWx = c.hasLiveWave || c.hasLiveWind || c.hasLiveSst || c.hasCachedSnapshot || bundle.fromNvs || bundle.fromSd;
+  char subs[9][14];
+  snprintf(subs[0], 14, "Z%u Map", (unsigned)(st.chartZoomIdx + 1));
+  snprintf(subs[1], 14, "%03d T", (int)lroundf(compass.trueHeading));
+  snprintf(subs[2], 14, "%u High", (unsigned)gMarineStore.highCellCount());
+  if (hasWx) snprintf(subs[3], 14, "%.1fm %.0fkt", c.waveHeightM, c.windSpeedKnots);
+  else       snprintf(subs[3], 14, "No WX");
+  const uint8_t actAlerts = gSafetyGate.activeCount();
+  if (actAlerts == 0) snprintf(subs[4], 14, "CLEAR");
+  else                snprintf(subs[4], 14, "%u Alert", (unsigned)actAlerts);
+  snprintf(subs[5], 14, "%u Wpts", (unsigned)gMarineFeatures.usedWaypointCount());
+  snprintf(subs[6], 14, bundle.fromWifi ? "LIVE" : (bundle.fromNvs ? "NVS OK" : (bundle.fromSd ? "SD OK" : "CACHED")));
+  snprintf(subs[7], 14, compass.calibrated ? "CAL OK" : "10s 8-FIG");
+  snprintf(subs[8], 14, "20 Opts");
+
+  for (uint8_t i = 0; i < 9; ++i) {
+    const int16_t col = i % 3;
+    const int16_t row = i / 3;
+    const int16_t x = 5 + col * 78;
+    const int16_t y = 28 + row * 88;
+    const int16_t sy = y - oy;
+    if (sy >= MATSYA_STRIP_H || sy + 84 <= 0) continue;
+
+    const bool active = (i == sel);
+    const uint16_t cardBg = active ? pal.surfaceMuted : pal.surface;
+    const uint16_t borderCol = active ? pal.primary : pal.border;
+
+    _strip.fillRoundRect(x, sy, 74, 84, 6, cardBg);
+    _strip.drawRoundRect(x, sy, 74, 84, 6, borderCol);
+    if (active) {
+      _strip.drawRoundRect(x + 1, sy + 1, 72, 82, 5, pal.primary);
+      _strip.fillRoundRect(x + 16, sy + 2, 42, 3, 1, pal.primary);
+    }
+
+    drawAppIcon(x + 37, sy + 24, i, pal.primary, pal.text, cardBg);
+
+    _strip.setTextDatum(MC_DATUM);
+    _strip.setTextColor(active ? pal.text : pal.text, cardBg);
+    _strip.drawString(kAppTitles[i], x + 37, sy + 53, 2);
+
+    uint16_t subCol = active ? pal.primary : pal.muted;
+    if (i == 4) subCol = (actAlerts > 0) ? pal.warn : pal.success;
+    _strip.setTextColor(subCol, cardBg);
+    _strip.drawString(subs[i], x + 37, sy + 72, 1);
+  }
+
+  drawSoftKeyBar(oy, st, pal, "< TILE", "TILE >", "OPEN", "CHART");
 }
 
 void MatsyaChartplotterUI::drawOverviewScreen(int16_t oy,
@@ -1164,76 +1360,160 @@ void MatsyaChartplotterUI::drawOverviewScreen(int16_t oy,
   }
 
   // 2x2 Dynamic KPI Cards
+  const bool hasWx = c.hasLiveWave || c.hasLiveWind || c.hasCachedSnapshot || bundle.fromNvs || bundle.fromSd;
   const char* const kpiTitle[4] = { "HIGH CELLS", "INCOIS PFZ", "WAVE HT", "DATA STATE" };
   char kpiVal[4][18];
   snprintf(kpiVal[0], 18, "%u / %u", (unsigned)gMarineStore.highCellCount(), (unsigned)gMarineStore.cellCount);
   snprintf(kpiVal[1], 18, "%u pts",  (unsigned)gMarineStore.pfzCount);
-  if (c.hasLiveWave) snprintf(kpiVal[2], 18, "%.2f m", c.waveHeightM);
-  else               snprintf(kpiVal[2], 18, "N/A");
+  if (hasWx) snprintf(kpiVal[2], 18, "%.2f m", c.waveHeightM);
+  else       snprintf(kpiVal[2], 18, "N/A");
   if (!c.isStale && bundle.fromWifi) snprintf(kpiVal[3], 18, "LIVE");
+  else if (bundle.fromNvs)           snprintf(kpiVal[3], 18, "NVS SYNC");
   else if (bundle.fromSd)            snprintf(kpiVal[3], 18, "SD CACHE");
+  else if (c.hasCachedSnapshot)      snprintf(kpiVal[3], 18, "CACHED");
   else                               snprintf(kpiVal[3], 18, "OFFLINE");
 
   for (int k = 0; k < 4; ++k) {
     int16_t kx = (k % 2 == 0) ? 6 : 122;
     int16_t ky = 62 + (k / 2) * 48 - oy;
     if (ky >= MATSYA_STRIP_H || ky + 44 <= 0) continue;
-    _strip.fillRect(kx, ky, 112, 44, pal.surface);
-    _strip.drawRect(kx, ky, 112, 44, pal.border);
+    _strip.fillRoundRect(kx, ky, 112, 44, 4, pal.surface);
+    _strip.drawRoundRect(kx, ky, 112, 44, 4, pal.border);
     _strip.setTextDatum(TL_DATUM);
     _strip.setTextColor(pal.muted, pal.surface);
-    _strip.drawString(kpiTitle[k], kx + 7, ky + 6, 1);
-    _strip.setTextColor(pal.text, pal.surface);
-    _strip.drawString(kpiVal[k], kx + 7, ky + 19, 2);
+    _strip.drawString(kpiTitle[k], kx + 8, ky + 5, 1);
+    _strip.setTextColor((k == 3 && !c.isStale && bundle.fromWifi) ? pal.success : pal.text, pal.surface);
+    _strip.drawString(kpiVal[k], kx + 8, ky + 19, 2);
   }
 
-  // Honest District Wave & Wind Summary Card (never fabricates missing district telemetry)
+  // Honest District Wave & Wind Summary Card (with visual mini wave bar)
   int16_t cy = 162 - oy;
   if (cy < MATSYA_STRIP_H && cy + 130 > 0) {
-    _strip.fillRect(6, cy, MATSYA_TFT_W - 12, 128, pal.surface);
-    _strip.drawRect(6, cy, MATSYA_TFT_W - 12, 128, pal.border);
-    _strip.fillRect(6, cy, MATSYA_TFT_W - 12, 20, pal.surfaceMuted);
+    _strip.fillRoundRect(6, cy, MATSYA_TFT_W - 12, 128, 4, pal.surface);
+    _strip.drawRoundRect(6, cy, MATSYA_TFT_W - 12, 128, 4, pal.border);
+    _strip.fillRect(7, cy + 1, MATSYA_TFT_W - 14, 19, pal.surfaceMuted);
     _strip.setTextDatum(ML_DATUM);
     _strip.setTextColor(pal.text, pal.surfaceMuted);
-    _strip.drawString("Maharashtra Coastal Districts", 12, cy + 10, 1);
+    _strip.drawString(c.isStale ? "Districts [CACHED]" : "Districts [LIVE]", 12, cy + 10, 1);
 
     const char* const fallbackNames[5] = { "Palghar", "Mumbai", "Raigad", "Ratnagiri", "Sindhudurg" };
     for (int d = 0; d < 5; ++d) {
       int16_t dRowY = cy + 22 + d * 21;
       const DistrictCondition& dc = c.districts[d];
       const char* dName = dc.name[0] ? dc.name : fallbackNames[d];
-      _strip.fillCircle(14, dRowY + 9, 3, dc.valid ? ((dc.waveM >= st.cfgMaxWaveM) ? pal.danger : pal.success) : pal.muted);
+      const uint16_t barCol = dc.valid ? ((dc.waveM >= st.cfgMaxWaveM) ? pal.danger : ((dc.waveM >= st.cfgMaxWaveM * 0.65f) ? pal.warn : pal.success)) : pal.muted;
+      _strip.fillCircle(14, dRowY + 9, 3, barCol);
       _strip.setTextDatum(ML_DATUM);
       _strip.setTextColor(pal.text, pal.surface);
-      _strip.drawString(dName, 23, dRowY + 9, 1);
-      char cb[22];
+      _strip.drawString(dName, 22, dRowY + 9, 1);
       if (dc.valid) {
-        snprintf(cb, sizeof(cb), "%.1fm / %.0fkm/h", dc.waveM, dc.windKmh);
+        int16_t barW = (int16_t)lroundf(dc.waveM * 26.0f);
+        if (barW < 6) barW = 6;
+        if (barW > 56) barW = 56;
+        _strip.fillRect(88, dRowY + 5, barW, 8, barCol);
+      }
+      char cb[20];
+      if (dc.valid) {
+        snprintf(cb, sizeof(cb), "%.1fm %.0fkm", dc.waveM, dc.windKmh);
         _strip.setTextColor(pal.text, pal.surface);
       } else {
-        snprintf(cb, sizeof(cb), "UNAVAILABLE");
+        snprintf(cb, sizeof(cb), "N/A");
         _strip.setTextColor(pal.muted, pal.surface);
       }
       _strip.setTextDatum(MR_DATUM);
-      _strip.drawString(cb, MATSYA_TFT_W - 14, dRowY + 9, 1);
+      _strip.drawString(cb, MATSYA_TFT_W - 12, dRowY + 9, 1);
     }
   }
 
-  drawSoftKeyBar(oy, st, pal, "PRV:CND", "NXT:ZONE", "LCK:MAP", "PAG:VIEW");
+  drawSoftKeyBar(oy, st, pal, "< WX", "ZONES >", "CHART", "APPS");
+}
+
+void MatsyaChartplotterUI::drawChartTelemetryStrip(int16_t oy,
+                                                   const MatsyaUiState& st,
+                                                   const MatsyaPalette& pal,
+                                                   const MarineBundle& bundle,
+                                                   const GpsFix& gps) {
+  const int16_t sy = 24 - oy;
+  if (sy >= MATSYA_STRIP_H || sy + 26 <= 0) return;
+
+  _strip.fillRect(0, sy, MATSYA_TFT_W, 26, pal.surface);
+  _strip.drawFastHLine(0, sy + 25, MATSYA_TFT_W, pal.border);
+
+  const SeaConditions& c = bundle.conditions;
+  const bool hasWx = c.hasLiveWave || c.hasLiveWind || c.hasLiveSst || c.hasCachedSnapshot || bundle.fromNvs || bundle.fromSd;
+
+  char topLbl[4][12];
+  char valLbl[4][12];
+  uint16_t valCol[4] = { pal.text, pal.text, pal.text, pal.text };
+
+  // Col 0: Wind speed + direction
+  snprintf(topLbl[0], 12, "WND %s", hasWx ? c.windDir : "--");
+  if (hasWx) {
+    if (st.speedKmh) snprintf(valLbl[0], 12, "%.0fkm", c.windSpeedKnots * KNOTS_TO_KMH);
+    else             snprintf(valLbl[0], 12, "%.1fkt", c.windSpeedKnots);
+    if (c.windSpeedKnots >= st.cfgMaxWindKnots) valCol[0] = pal.danger;
+  } else {
+    snprintf(valLbl[0], 12, "--");
+    valCol[0] = pal.muted;
+  }
+
+  // Col 1: Wave height + period
+  if (hasWx && c.wavePeriodS > 0.1f) snprintf(topLbl[1], 12, "WAV %.0fs", c.wavePeriodS);
+  else                               snprintf(topLbl[1], 12, "WAVE");
+  if (hasWx) {
+    snprintf(valLbl[1], 12, "%.2fm", c.waveHeightM);
+    if (c.waveHeightM >= st.cfgMaxWaveM) valCol[1] = pal.danger;
+  } else {
+    snprintf(valLbl[1], 12, "--");
+    valCol[1] = pal.muted;
+  }
+
+  // Col 2: Sea Surface Temp + Thermal Front indicator
+  snprintf(topLbl[2], 12, (hasWx && c.thermalFront) ? "SST FRT" : "SST");
+  if (hasWx && c.sstC > 1.0f) {
+    snprintf(valLbl[2], 12, "%.1fC", c.sstC);
+    valCol[2] = c.thermalFront ? pal.primary : pal.text;
+  } else {
+    snprintf(valLbl[2], 12, "--");
+    valCol[2] = pal.muted;
+  }
+
+  // Col 3: Vessel Speed Over Ground (SOG)
+  snprintf(topLbl[3], 12, gps.valid ? "SOG FIX" : "SOG");
+  if (st.speedKmh) snprintf(valLbl[3], 12, "%.1fkm", gps.sogKnots * KNOTS_TO_KMH);
+  else             snprintf(valLbl[3], 12, "%.1fkt", gps.sogKnots);
+  valCol[3] = gps.valid ? pal.success : pal.text;
+
+  for (int i = 0; i < 4; ++i) {
+    const int16_t cx = i * 60;
+    if (i > 0) _strip.drawFastVLine(cx, sy + 3, 20, pal.border);
+    _strip.setTextDatum(TL_DATUM);
+    _strip.setTextColor((i == 2 && hasWx && c.thermalFront) ? pal.primary : pal.muted, pal.surface);
+    _strip.drawString(topLbl[i], cx + 4, sy + 2, 1);
+    _strip.setTextColor(valCol[i], pal.surface);
+    _strip.drawString(valLbl[i], cx + 4, sy + 10, 2);
+  }
 }
 
 void MatsyaChartplotterUI::drawMarineChartScreen(int16_t oy,
                                                  const MatsyaUiState& st,
                                                  const MatsyaPalette& pal,
-                                                 const MarineBundle& /*bundle*/,
+                                                 const MarineBundle& bundle,
                                                  const GpsFix& gps,
                                                  const CompassState& compass,
-                                                 const NavSolution& /*nav*/) {
+                                                 const NavSolution& nav) {
+  const SeaConditions& c = bundle.conditions;
+  const char* srcTag = (!c.isStale && bundle.fromWifi) ? "LIVE"
+                     : (bundle.fromNvs ? "NVS" : (bundle.fromSd ? "SD" : "CACHE"));
   char mapBadge[16];
-  snprintf(mapBadge, sizeof(mapBadge), st.panMode ? "PAN MODE" : "%u high", (unsigned)gMarineStore.highCellCount());
-  drawTopbar(oy, st, pal, gps, "Marine map", mapBadge, st.panMode ? pal.warn : pal.primary);
+  if (st.panMode) snprintf(mapBadge, sizeof(mapBadge), "PAN Z%u", (unsigned)(st.chartZoomIdx + 1));
+  else            snprintf(mapBadge, sizeof(mapBadge), "Z%u %s", (unsigned)(st.chartZoomIdx + 1), srcTag);
+  drawTopbar(oy, st, pal, gps, "Chart", mapBadge, st.panMode ? pal.warn : pal.primary);
 
-  const int16_t ry = 24, rw = MATSYA_TFT_W, rh = 232; // Map occupies y = 24..256
+  // Garmin Marine Pro 26px Top Weather & Vessel Telemetry Strip (y = 24..50)
+  drawChartTelemetryStrip(oy, st, pal, bundle, gps);
+
+  const int16_t ry = 50, rw = MATSYA_TFT_W, rh = 202; // Map occupies y = 50..252
   ChartBounds b = boundsForZoom(st);
 
   if (oy < ry + rh && oy + MATSYA_STRIP_H > ry) {
@@ -1553,77 +1833,113 @@ void MatsyaChartplotterUI::drawMarineChartScreen(int16_t oy,
 
     // 10. North Arrow (top-left) + Compact Legend (top-right) — shift cleanly under Safety Banner if active
     const SafetyAlertRecord* topAlert = gSafetyGate.highestUnacked();
-    const int16_t topWidgetY = (topAlert && topAlert->severity >= SG_WARNING) ? 43 : 27;
-    if (oy < topWidgetY + 29) {
-      _strip.fillRect(4, topWidgetY - oy, 18, 22, pal.surface);
-      _strip.drawRect(4, topWidgetY - oy, 18, 22, pal.border);
+    const int16_t topWidgetY = (topAlert && topAlert->severity >= SG_WARNING) ? 69 : 53;
+    if (oy < topWidgetY + 29 && oy + MATSYA_STRIP_H > topWidgetY) {
+      _strip.fillRoundRect(4, topWidgetY - oy, 18, 22, 3, pal.surface);
+      _strip.drawRoundRect(4, topWidgetY - oy, 18, 22, 3, pal.border);
       _strip.fillTriangle(13, topWidgetY + 3 - oy, 9, topWidgetY + 12 - oy, 17, topWidgetY + 12 - oy, pal.danger);
       _strip.setTextDatum(MC_DATUM);
       _strip.setTextColor(pal.text, pal.surface);
       _strip.drawString("N", 13, topWidgetY + 17 - oy, 1);
 
-      _strip.fillRect(rw - 74, topWidgetY - oy, 70, 26, pal.surface);
-      _strip.drawRect(rw - 74, topWidgetY - oy, 70, 26, pal.border);
-      _strip.drawRect(rw - 70, topWidgetY + 4 - oy, 7, 7, pal.gridHigh);
-      _strip.drawLine(rw - 70, topWidgetY + 10 - oy, rw - 64, topWidgetY + 4 - oy, pal.gridHigh);
+      _strip.fillRoundRect(rw - 68, topWidgetY - oy, 64, 24, 3, pal.surface);
+      _strip.drawRoundRect(rw - 68, topWidgetY - oy, 64, 24, 3, pal.border);
+      _strip.drawRect(rw - 64, topWidgetY + 4 - oy, 7, 7, pal.gridHigh);
+      _strip.drawLine(rw - 64, topWidgetY + 10 - oy, rw - 58, topWidgetY + 4 - oy, pal.gridHigh);
       _strip.setTextDatum(ML_DATUM);
       _strip.setTextColor(pal.text, pal.surface);
-      _strip.drawString("High", rw - 60, topWidgetY + 7 - oy, 1);
-      _strip.fillCircle(rw - 67, topWidgetY + 18 - oy, 3, pal.pfzDot);
-      _strip.drawString("PFZ", rw - 60, topWidgetY + 18 - oy, 1);
+      _strip.drawString("AI Hi", rw - 54, topWidgetY + 7 - oy, 1);
+      _strip.fillCircle(rw - 61, topWidgetY + 17 - oy, 3, pal.pfzDot);
+      _strip.drawString("PFZ", rw - 54, topWidgetY + 17 - oy, 1);
     }
 
-    int16_t sbY = 240 - oy;
-    if (sbY >= 0 && sbY + 14 <= MATSYA_STRIP_H) {
+    // 11. Floating Bottom-Left Mini-Compass & Steer Pill + Bottom-Right Scale Bar (y = 232..249)
+    int16_t pillY = 232 - oy;
+    if (pillY >= 0 && pillY + 17 <= MATSYA_STRIP_H) {
+      const float targetBrg = NavMath::computeTrueBearingDeg(gps.latitude, gps.longitude, sel.lat, sel.lon);
+      const float relDeg    = NavMath::computeRelativeSteeringDeg(targetBrg, compass.trueHeading);
+      char hdgPill[18], cuePill[10];
+      snprintf(hdgPill, sizeof(hdgPill), "HDG %03dT", (int)lroundf(compass.trueHeading));
+      if (fabsf(relDeg) <= 5.0f) snprintf(cuePill, sizeof(cuePill), "ON");
+      else if (relDeg > 0.0f)    snprintf(cuePill, sizeof(cuePill), "R%d", (int)lroundf(fabsf(relDeg)));
+      else                       snprintf(cuePill, sizeof(cuePill), "L%d", (int)lroundf(fabsf(relDeg)));
+
+      _strip.fillRoundRect(4, pillY, 88, 17, 3, pal.surface);
+      _strip.drawRoundRect(4, pillY, 88, 17, 3, pal.border);
+      _strip.setTextDatum(ML_DATUM);
+      _strip.setTextColor(pal.text, pal.surface);
+      _strip.drawString(hdgPill, 8, pillY + 8, 1);
+      _strip.setTextDatum(MR_DATUM);
+      _strip.setTextColor((fabsf(relDeg) <= 5.0f) ? pal.success : pal.primary, pal.surface);
+      _strip.drawString(cuePill, 88, pillY + 8, 1);
+
       const float lonSpanKm = (b.maxLon - b.minLon) * 105.0f;
       const float barKm     = (st.chartZoomIdx == 0) ? 50.0f : ((st.chartZoomIdx == 1) ? 25.0f : 10.0f);
       int16_t barPx = (int16_t)lroundf((barKm / lonSpanKm) * (float)rw);
-      if (barPx < 24) barPx = 24;
-      if (barPx > 90) barPx = 90;
+      if (barPx < 22) barPx = 22;
+      if (barPx > 64) barPx = 64;
       char sbuf[12];
       if (st.unitsNm) snprintf(sbuf, sizeof(sbuf), "%.0fnm", barKm / 1.852f);
       else            snprintf(sbuf, sizeof(sbuf), "%.0fkm", barKm);
-      _strip.fillRect(4, sbY - 1, barPx + 40, 14, pal.surface);
-      _strip.drawFastHLine(7, sbY + 9, barPx, pal.text);
-      _strip.drawFastVLine(7, sbY + 6, 4, pal.text);
-      _strip.drawFastVLine(7 + barPx, sbY + 6, 4, pal.text);
+      const int16_t sbW = barPx + 36;
+      const int16_t sbX = rw - sbW - 4;
+      _strip.fillRoundRect(sbX, pillY + 1, sbW, 15, 3, pal.surface);
+      _strip.drawRoundRect(sbX, pillY + 1, sbW, 15, 3, pal.border);
+      _strip.drawFastHLine(sbX + 5, pillY + 11, barPx, pal.text);
+      _strip.drawFastVLine(sbX + 5, pillY + 7, 5, pal.text);
+      _strip.drawFastVLine(sbX + 5 + barPx, pillY + 7, 5, pal.text);
       _strip.setTextDatum(ML_DATUM);
       _strip.setTextColor(pal.text, pal.surface);
-      _strip.drawString(sbuf, 11 + barPx, sbY + 6, 1);
+      _strip.drawString(sbuf, sbX + 8 + barPx, pillY + 8, 1);
     }
   }
 
-  // Bottom CellDetail Card (256..296) + Reusable SoftKeyBar (296..320)
-  int16_t fy = 256 - oy;
-  if (fy < MATSYA_STRIP_H && fy + 40 > 0) {
+  // Garmin Marine Pro Bottom Target & ETA Card (y = 252..296, h = 44) + SoftKeyBar (296..320)
+  int16_t fy = 252 - oy;
+  if (fy < MATSYA_STRIP_H && fy + 44 > 0) {
     const uint8_t cellCnt = gMarineStore.cellCount ? gMarineStore.cellCount : 1;
     const RuntimePhase4Cell& sel = gMarineStore.cells[st.selectedCellIdx % cellCnt];
     double dM = NavMath::haversineDistanceMeters(gps.latitude, gps.longitude, sel.lat, sel.lon);
     float brg = NavMath::computeTrueBearingDeg(gps.latitude, gps.longitude, sel.lat, sel.lon);
-    char dbuf[14], l1[40], l2[42];
+    char dbuf[14], rTop[18], l1[32], l2[46];
     formatDist(dM, st.unitsNm, dbuf, sizeof(dbuf));
 
-    _strip.fillRect(0, fy, MATSYA_TFT_W, 40, pal.surface);
-    _strip.drawFastHLine(0, fy, MATSYA_TFT_W, pal.border);
+    if (nav.valid && nav.etaMinutes >= 0.0f && gps.sogKnots >= 0.3f) {
+      snprintf(rTop, sizeof(rTop), "ETA %.0fm", nav.etaMinutes);
+    } else {
+      snprintf(rTop, sizeof(rTop), "%s", dbuf);
+    }
 
-    snprintf(l1, sizeof(l1), "Cell #%-2d | Act %.1f%% (%s) | Hab %d%%",
+    _strip.fillRect(0, fy, MATSYA_TFT_W, 44, pal.surface);
+    _strip.drawFastHLine(0, fy, MATSYA_TFT_W, pal.border);
+    _strip.fillRect(0, fy + 1, 4, 43, st.targetLocked ? 0xFFE0 : pal.muted);
+
+    snprintf(l1, sizeof(l1), "#%02d  %.1f%% %s",
              (int)(st.selectedCellIdx + 1),
              (float)sel.probTenths / 10.0f,
-             (sel.tier == 3) ? "High" : ((sel.tier == 2) ? "Mod" : "Low"),
+             (sel.tier == 3) ? "HIGH" : ((sel.tier == 2) ? "MOD" : "LOW"));
+    snprintf(l2, sizeof(l2), "%s | %s | BRG %03dT | Hab %d%%",
+             st.targetLocked ? "LOCKED" : "CURSOR",
+             dbuf,
+             (int)lroundf(brg),
              (int)sel.habPct);
-    snprintf(l2, sizeof(l2), "%.2fN %.2fE | %s | BRG %03d | Cst %.0fkm",
-             sel.lat, sel.lon, dbuf, (int)lroundf(brg), (float)sel.distKmX10 / 10.0f);
 
     _strip.setTextDatum(TL_DATUM);
     _strip.setTextColor(pal.text, pal.surface);
-    _strip.drawString(l1, 6, fy + 5, 1);
-    _strip.setTextColor(pal.primary, pal.surface);
-    _strip.drawString(l2, 6, fy + 21, 1);
+    _strip.drawString(l1, 9, fy + 4, 2);
+    _strip.setTextDatum(TR_DATUM);
+    _strip.setTextColor(st.targetLocked ? 0xFFE0 : pal.primary, pal.surface);
+    _strip.drawString(rTop, MATSYA_TFT_W - 6, fy + 4, 2);
+
+    _strip.setTextDatum(TL_DATUM);
+    _strip.setTextColor(pal.muted, pal.surface);
+    _strip.drawString(l2, 9, fy + 27, 1);
   }
   drawSoftKeyBar(oy, st, pal,
-                 st.panMode ? "PRV:UP" : "PRV:CEL",
-                 st.panMode ? "NXT:DN" : "NXT:CEL",
-                 "LCK:ZOM", "PAG:NXT");
+                 st.panMode ? "PAN N" : "< CELL",
+                 st.panMode ? "PAN S" : "CELL >",
+                 st.panMode ? "ZOOM"  : (st.targetLocked ? "UNLOCK" : "LOCK"),
+                 "APPS");
 }
 
 void MatsyaChartplotterUI::drawHotspotsScreen(int16_t oy,
@@ -1670,7 +1986,7 @@ void MatsyaChartplotterUI::drawHotspotsScreen(int16_t oy,
       _strip.setTextColor(pal.warn, pal.surface);
       _strip.drawString("No zones in range (Hold NEXT: Filter)", MATSYA_TFT_W / 2, ey, 1);
     }
-    drawSoftKeyBar(oy, st, pal, "PRV:UP", "NXT:FLT", "LCK:NAV", "PAG:NXT");
+    drawSoftKeyBar(oy, st, pal, "UP", "FILTER", "STEER", "APPS");
     return;
   }
 
@@ -1713,7 +2029,7 @@ void MatsyaChartplotterUI::drawHotspotsScreen(int16_t oy,
     _strip.drawString(r2, 11, sy + 28, 1);
   }
 
-  drawSoftKeyBar(oy, st, pal, "PRV:UP", "NXT:DN", "LCK:NAV", "PAG:NXT");
+  drawSoftKeyBar(oy, st, pal, "UP", "DOWN", "STEER", "APPS");
 }
 
 void MatsyaChartplotterUI::drawCompassNavScreen(int16_t oy,
@@ -1849,7 +2165,7 @@ void MatsyaChartplotterUI::drawCompassNavScreen(int16_t oy,
     _strip.drawString(l4, 12, ty + 79, 1);
   }
 
-  drawSoftKeyBar(oy, st, pal, "PRV:CEL", "NXT:CEL", st.targetLocked ? "LCK:UNL" : "LCK:SET", "PAG:NXT");
+  drawSoftKeyBar(oy, st, pal, "< CELL", "CELL >", st.targetLocked ? "UNLOCK" : "LOCK", "APPS");
 }
 
 void MatsyaChartplotterUI::drawConditionsScreen(int16_t oy,
@@ -1859,78 +2175,156 @@ void MatsyaChartplotterUI::drawConditionsScreen(int16_t oy,
                                                 const GpsFix& gps) {
   const SeaConditions& c = bundle.conditions;
   const bool anyLive = c.hasLiveWave || c.hasLiveWind || c.hasLiveSst || c.hasLiveCurrent;
-  const char* condBadge = !anyLive ? "OFFLINE" : (c.isStale ? "STALE" : "LIVE");
-  uint16_t condCol      = !anyLive ? pal.muted : (c.isStale ? pal.warn : pal.success);
+  const bool hasWx   = anyLive || c.hasCachedSnapshot || bundle.fromNvs || bundle.fromSd;
+  const char* condBadge = (!c.isStale && anyLive) ? "LIVE"
+                        : (bundle.fromNvs ? "NVS" : (bundle.fromSd ? "SD" : (hasWx ? "CACHED" : "NONE")));
+  uint16_t condCol      = (!c.isStale && anyLive) ? pal.success : (hasWx ? pal.primary : pal.muted);
   drawTopbar(oy, st, pal, gps, "Weather", condBadge, condCol);
 
-  // Summary Banner + Forecast Validity (y = 27..55)
-  int16_t smY = 27 - oy;
+  // Summary Banner + Forecast Provenance (y = 26..54)
+  int16_t smY = 26 - oy;
   if (smY < MATSYA_STRIP_H && smY + 28 > 0) {
-    const bool overWave = c.hasLiveWave && (c.waveHeightM >= st.cfgMaxWaveM);
-    const bool overWind = c.hasLiveWind && (c.windSpeedKnots >= st.cfgMaxWindKnots);
-    const bool modCond  = (c.hasLiveWave && c.waveHeightM >= st.cfgMaxWaveM * 0.65f) ||
-                          (c.hasLiveWind && c.windSpeedKnots >= st.cfgMaxWindKnots * 0.65f);
-    const char* level   = (!c.hasLiveWave && !c.hasLiveWind) ? "UNAVAILABLE"
-                        : ((overWave || overWind) ? "ROUGH (WARN)" : (modCond ? "MODERATE" : "FAVOURABLE"));
-    uint16_t sCol       = (!c.hasLiveWave && !c.hasLiveWind) ? pal.muted
+    const bool overWave = hasWx && (c.waveHeightM >= st.cfgMaxWaveM);
+    const bool overWind = hasWx && (c.windSpeedKnots >= st.cfgMaxWindKnots);
+    const bool modCond  = hasWx && ((c.waveHeightM >= st.cfgMaxWaveM * 0.65f) ||
+                                    (c.windSpeedKnots >= st.cfgMaxWindKnots * 0.65f));
+    const char* level   = !hasWx ? "NO DATA"
+                        : ((overWave || overWind) ? "ROUGH SEA" : (modCond ? "MODERATE" : "FAVOURABLE"));
+    uint16_t sCol       = !hasWx ? pal.muted
                         : ((overWave || overWind) ? pal.danger : (modCond ? pal.warn : pal.success));
-    char l1[40], l2[42];
-    snprintf(l1, sizeof(l1), "Sea Summary: %s", level);
-    snprintf(l2, sizeof(l2), "Time:%s | End:%s", c.forecastTime, c.validUntil);
-    _strip.fillRect(6, smY, MATSYA_TFT_W - 12, 28, pal.primaryBg);
-    _strip.drawRect(6, smY, MATSYA_TFT_W - 12, 28, sCol);
+    char l1[36], l2[42];
+    snprintf(l1, sizeof(l1), "%s%s", level, c.isStale ? " [CACHED]" : " [LIVE]");
+    snprintf(l2, sizeof(l2), "%s | %s", c.forecastTime, c.advisorySource);
+    _strip.fillRoundRect(6, smY, MATSYA_TFT_W - 12, 28, 4, pal.surfaceMuted);
+    _strip.drawRoundRect(6, smY, MATSYA_TFT_W - 12, 28, 4, sCol);
     _strip.setTextDatum(TL_DATUM);
-    _strip.setTextColor(sCol, pal.primaryBg);
-    _strip.drawString(l1, 10, smY + 4, 1);
-    _strip.setTextColor(pal.muted, pal.primaryBg);
-    _strip.drawString(l2, 10, smY + 16, 1);
+    _strip.setTextColor(sCol, pal.surfaceMuted);
+    _strip.drawString(l1, 10, smY + 3, 1);
+    _strip.setTextColor(pal.muted, pal.surfaceMuted);
+    _strip.drawString(l2, 10, smY + 15, 1);
   }
 
-  struct Row { const char* k; char v[34]; uint16_t col; };
-  Row rows[6];
-  rows[0].k = "1. Sea Surface Temp";
-  if (c.hasLiveSst) { snprintf(rows[0].v, 34, "%.1f C %s%s", c.sstC, c.thermalFront ? "(Front)" : "", c.isStale ? " [OLD]" : ""); rows[0].col = pal.primary; }
-  else              { snprintf(rows[0].v, 34, "UNAVAILABLE (No live SST)"); rows[0].col = pal.muted; }
+  // 2x3 Garmin Marine Instrument Gauge Grid (Font 4 26px bold digits + Font 2 units)
+  struct GaugeCard {
+    const char* label;
+    char        bigVal[14];
+    char        unit[10];
+    char        sub[22];
+    uint16_t    col;
+    uint8_t     fontId;
+  };
+  GaugeCard cards[6];
 
-  rows[1].k = "2. Ocean Current";
-  if (c.hasLiveCurrent) { snprintf(rows[1].v, 34, "%.1f kt -> %s (%d deg)", c.current.speedKnots, c.current.cardinal, (int)c.current.dirDeg); rows[1].col = pal.text; }
-  else                  { snprintf(rows[1].v, 34, "UNAVAILABLE"); rows[1].col = pal.muted; }
-
-  rows[2].k = "3. Wave Height / Period";
-  if (c.hasLiveWave) { snprintf(rows[2].v, 34, "%.2f m / %.1f s (Lim %.1fm)", c.waveHeightM, c.wavePeriodS, st.cfgMaxWaveM); rows[2].col = (c.waveHeightM >= st.cfgMaxWaveM) ? pal.danger : pal.text; }
-  else               { snprintf(rows[2].v, 34, "UNAVAILABLE"); rows[2].col = pal.muted; }
-
-  rows[3].k = "4. Wind Speed & Direction";
-  if (c.hasLiveWind) {
-    if (st.speedKmh) snprintf(rows[3].v, 34, "%.0f km/h %s (Lim %.0f)", c.windSpeedKnots * KNOTS_TO_KMH, c.windDir, st.cfgMaxWindKnots * KNOTS_TO_KMH);
-    else             snprintf(rows[3].v, 34, "%.1f kt %s (Lim %.0f)", c.windSpeedKnots, c.windDir, st.cfgMaxWindKnots);
-    rows[3].col = (c.windSpeedKnots >= st.cfgMaxWindKnots) ? pal.danger : pal.text;
+  // 0: WIND
+  cards[0].label  = "WIND";
+  cards[0].fontId = 4;
+  if (hasWx) {
+    if (st.speedKmh) {
+      snprintf(cards[0].bigVal, 14, "%.0f", c.windSpeedKnots * KNOTS_TO_KMH);
+      snprintf(cards[0].unit, 10, "km");
+    } else {
+      snprintf(cards[0].bigVal, 14, "%.1f", c.windSpeedKnots);
+      snprintf(cards[0].unit, 10, "kt");
+    }
+    snprintf(cards[0].sub, 22, "Dir %s (Lim %.0f)", c.windDir, st.speedKmh ? st.cfgMaxWindKnots * KNOTS_TO_KMH : st.cfgMaxWindKnots);
+    cards[0].col = (c.windSpeedKnots >= st.cfgMaxWindKnots) ? pal.danger : pal.text;
   } else {
-    snprintf(rows[3].v, 34, "UNAVAILABLE");
-    rows[3].col = pal.muted;
+    snprintf(cards[0].bigVal, 14, "--");
+    cards[0].unit[0] = '\0';
+    snprintf(cards[0].sub, 22, "Sync required");
+    cards[0].col = pal.muted;
   }
 
-  rows[4].k = "5. Tide & Sun (IST)";
-  snprintf(rows[4].v, 34, "%s | %s-%s", c.tideState, c.sunriseIst, c.sunsetIst);
-  rows[4].col = (strcmp(c.tideState, "UNAVAILABLE") == 0) ? pal.muted : pal.text;
+  // 1: WAVES
+  cards[1].label  = "WAVES";
+  cards[1].fontId = 4;
+  if (hasWx) {
+    snprintf(cards[1].bigVal, 14, "%.2f", c.waveHeightM);
+    snprintf(cards[1].unit, 10, "m");
+    snprintf(cards[1].sub, 22, "Per %.1fs (Lim %.1fm)", c.wavePeriodS, st.cfgMaxWaveM);
+    cards[1].col = (c.waveHeightM >= st.cfgMaxWaveM) ? pal.danger : pal.text;
+  } else {
+    snprintf(cards[1].bigVal, 14, "--");
+    cards[1].unit[0] = '\0';
+    snprintf(cards[1].sub, 22, "Sync required");
+    cards[1].col = pal.muted;
+  }
 
-  rows[5].k = "6. Window & Safety Advisory";
-  snprintf(rows[5].v, 34, "%s | %s", c.optimalWindow, c.safetyStatus);
-  rows[5].col = (strcmp(c.safetyStatus, "SAFE_CONFIRMED") == 0) ? pal.success : pal.warn;
+  // 2: SEA TEMP
+  cards[2].label  = "SEA TEMP";
+  cards[2].fontId = 4;
+  if (hasWx && c.sstC > 1.0f) {
+    snprintf(cards[2].bigVal, 14, "%.1f", c.sstC);
+    snprintf(cards[2].unit, 10, "C");
+    snprintf(cards[2].sub, 22, c.thermalFront ? "+Thermal Front!" : "Normal gradient");
+    cards[2].col = c.thermalFront ? pal.primary : pal.text;
+  } else {
+    snprintf(cards[2].bigVal, 14, "--");
+    cards[2].unit[0] = '\0';
+    snprintf(cards[2].sub, 22, "No SST feed");
+    cards[2].col = pal.muted;
+  }
+
+  // 3: CURRENT
+  cards[3].label  = "CURRENT";
+  cards[3].fontId = 4;
+  if (hasWx) {
+    snprintf(cards[3].bigVal, 14, "%.2f", c.current.speedKnots);
+    snprintf(cards[3].unit, 10, "kt");
+    snprintf(cards[3].sub, 22, "Set %s (%d deg)", c.current.cardinal, (int)c.current.dirDeg);
+    cards[3].col = pal.text;
+  } else {
+    snprintf(cards[3].bigVal, 14, "--");
+    cards[3].unit[0] = '\0';
+    snprintf(cards[3].sub, 22, "No CMEMS feed");
+    cards[3].col = pal.muted;
+  }
+
+  // 4: TIDE & SUN
+  cards[4].label   = "TIDE & SUN";
+  cards[4].fontId  = 2;
+  snprintf(cards[4].bigVal, 14, "%.12s", c.tideState);
+  cards[4].unit[0] = '\0';
+  snprintf(cards[4].sub, 22, "%s - %s IST", c.sunriseIst, c.sunsetIst);
+  cards[4].col = (strcmp(c.tideState, "UNAVAILABLE") == 0) ? pal.muted : pal.text;
+
+  // 5: FISHING WINDOW
+  cards[5].label   = "WINDOW";
+  cards[5].fontId  = 2;
+  snprintf(cards[5].bigVal, 14, "%.13s", c.optimalWindow);
+  cards[5].unit[0] = '\0';
+  snprintf(cards[5].sub, 22, "%.19s", c.safetyStatus);
+  cards[5].col = (strcmp(c.safetyStatus, "SAFE_CONFIRMED") == 0) ? pal.success : pal.primary;
 
   for (int i = 0; i < 6; ++i) {
-    int16_t sy = 58 + i * 39 - oy;
-    if (sy >= MATSYA_STRIP_H || sy + 37 <= 0) continue;
-    _strip.fillRect(6, sy, MATSYA_TFT_W - 12, 36, pal.surface);
-    _strip.drawRect(6, sy, MATSYA_TFT_W - 12, 36, pal.border);
+    const int16_t gx = (i % 2 == 0) ? 6 : 122;
+    const int16_t gy = 58 + (i / 2) * 79 - oy;
+    if (gy >= MATSYA_STRIP_H || gy + 75 <= 0) continue;
+
+    _strip.fillRoundRect(gx, gy, 112, 75, 5, pal.surface);
+    _strip.drawRoundRect(gx, gy, 112, 75, 5, pal.border);
+
     _strip.setTextDatum(TL_DATUM);
     _strip.setTextColor(pal.muted, pal.surface);
-    _strip.drawString(rows[i].k, 11, sy + 4, 1);
-    _strip.setTextColor(rows[i].col, pal.surface);
-    _strip.drawString(rows[i].v, 11, sy + 17, 1);
+    _strip.drawString(cards[i].label, gx + 8, gy + 5, 1);
+
+    _strip.setTextColor(cards[i].col, pal.surface);
+    if (cards[i].fontId == 4) {
+      _strip.drawString(cards[i].bigVal, gx + 8, gy + 20, 4);
+      if (cards[i].unit[0] != '\0') {
+        const int16_t numW = _strip.textWidth(cards[i].bigVal, 4);
+        _strip.setTextColor(pal.muted, pal.surface);
+        _strip.drawString(cards[i].unit, gx + 11 + numW, gy + 27, 2);
+      }
+    } else {
+      _strip.drawString(cards[i].bigVal, gx + 8, gy + 26, 2);
+    }
+
+    _strip.setTextColor((i == 2 && c.thermalFront) ? pal.primary : pal.muted, pal.surface);
+    _strip.drawString(cards[i].sub, gx + 8, gy + 57, 1);
   }
 
-  drawSoftKeyBar(oy, st, pal, "PRV:OVW", "NXT:SYN", "LCK:SYN", "PAG:NXT");
+  drawSoftKeyBar(oy, st, pal, "< OVW", "SYNC >", "SYNC WX", "APPS");
 }
 
 void MatsyaChartplotterUI::drawHarbourSyncScreen(int16_t oy,
@@ -1966,20 +2360,20 @@ void MatsyaChartplotterUI::drawHarbourSyncScreen(int16_t oy,
     drawLoadingBar(oy, 14, 28 + 58, MATSYA_TFT_W - 28, 16, sync.pct, pal.primary, pal);
 
     _strip.setTextColor(sync.active ? pal.primary : (sync.success ? pal.success : pal.muted), pal.surface);
-    _strip.drawString(sync.detail[0] ? sync.detail : (st.sdPresent ? "SD /marine_data.json ready" : "Embedded offline bundle"), 14, by + 84, 1);
+    _strip.drawString(sync.detail[0] ? sync.detail : (bundle.fromNvs ? "NVS Flash Weather+Grid cache active" : (st.sdPresent ? "SD /marine_data.json ready" : "Verified baseline snapshot active")), 14, by + 84, 1);
     _strip.setTextColor(pal.text, pal.surface);
     _strip.drawString(b2, 14, by + 106, 1);
     _strip.setTextColor(pal.muted, pal.surface);
     _strip.drawString(b3, 14, by + 126, 1);
     _strip.drawString(b4, 14, by + 146, 1);
-    _strip.drawString("SD write: tmp -> verify -> atomic rename", 14, by + 170, 1);
-    _strip.drawString("Security: TLS CA / local NVS credentials", 14, by + 190, 1);
-    _strip.drawString("Battery: WiFi.mode(WIFI_OFF) auto after sync", 14, by + 210, 1);
+    _strip.drawString("NVS Flash: CRC32 weather cache (No SD req)", 14, by + 170, 1);
+    _strip.drawString("SD Card  : Atomic tmp -> verify -> rename", 14, by + 190, 1);
+    _strip.drawString("Battery  : WiFi.mode(WIFI_OFF) after sync", 14, by + 210, 1);
     _strip.setTextColor(pal.primary, pal.surface);
     _strip.drawString("Press LOCK or Hold PAGE 3s to sync now", 14, by + 234, 1);
   }
 
-  drawSoftKeyBar(oy, st, pal, "PRV:CND", "NXT:CAL", sync.active ? "LCK:..." : "LCK:SYN", "PAG:NXT");
+  drawSoftKeyBar(oy, st, pal, "< WX", "CAL >", sync.active ? "BUSY" : "SYNC", "APPS");
 }
 
 void MatsyaChartplotterUI::drawCompassCalScreen(int16_t oy,
@@ -2016,8 +2410,10 @@ void MatsyaChartplotterUI::drawCompassCalScreen(int16_t oy,
     _strip.drawString(cbuf, 14, by + 116, 1);
     _strip.setTextColor(pal.muted, pal.surface);
     _strip.drawString("Rotate unit slowly in figure-8 (10s)", 14, by + 144, 1);
-    _strip.drawString("Offsets stored in ESP32 NVS flash", 14, by + 164, 1);
+    _strip.drawString("Press LOCK to start 10s calibration", 14, by + 164, 1);
   }
+
+  drawSoftKeyBar(oy, st, pal, "---", "---", compass.calibrating ? "CANCEL" : "START", "APPS");
 }
 
 void MatsyaChartplotterUI::drawDisplaySysScreen(int16_t oy,
@@ -2111,7 +2507,7 @@ void MatsyaChartplotterUI::drawDisplaySysScreen(int16_t oy,
     _strip.drawString(val, MATSYA_TFT_W - 12, sy + 14, 1);
   }
 
-  drawSoftKeyBar(oy, st, pal, "PRV:UP", "NXT:DN", "LCK:SET", "PAG:NXT");
+  drawSoftKeyBar(oy, st, pal, "UP", "DOWN", "TOGGLE", "APPS");
 }
 
 void MatsyaChartplotterUI::drawDiagnosticsOverlay(int16_t oy,

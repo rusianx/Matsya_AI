@@ -55,3 +55,19 @@
 ## Milestone 10 — Final Verification & Documentation (`DONE`)
 - Built both `esp32_chartplotter_v2` and `esp32_garmin_classic` cleanly under `huge_app.csv` with static RAM `< 21%` and 2-strip `240x160` RGB565 rendering.
 - Verified backend API integration tests and hardware/serial upload status.
+
+## Milestone 13 — Trip, HOME and Maritime Boundaries (`TESTED ON PC, FLASHED AND BOOTS; GPS TRIP NOT YET TRIED OUTDOORS`)
+- Going to a spot opens a trip page with the boat moving on the map, arrival from several good positions, and HOME as a place the skipper chooses.
+- Boundaries and protected areas come from named sources instead of four hand-made circles, with warnings before and at the crossing, and a list of the last eight.
+- To check on the device: boat movement with the real GPS, arrival and drift at a mooring, heading on the boat, drawing time with boundaries, the boundary file in a real sync.
+
+## Milestone 12 — Offline Fishing Data (`BUILT AND TESTED ON PC, REAL WI-FI SYNC NOT YET TRIED`)
+- The whole `marine_bundle` (97 cells with their grid squares, all INCOIS zones instead of the first 32, named spots, conditions, provenance) is stored in LittleFS, shown on the chart and can be navigated to without a network or SD card.
+- Downloads go to flash and are checked after Wi-Fi is off; the old package is replaced only by a verified one. Root certificates are in the firmware.
+
+## Milestone 11 — Matsya Plotter Interface (`BOOTS ON HARDWARE`)
+- New default environment `esp32_matsya`: chart, steer, weather, data, waypoints and options in `src/plotter/`, in English and Marathi, with day, night and red colours.
+- Same code runs in the browser simulator (`sim/index.html`) and the PC tests (`tests/test_plotter.cpp`).
+- Hourly weather file from `GET /api/v1/marine_weather.bin`. The bundle now reports the current hour instead of midnight UTC, and warning severity instead of feed status.
+- To check on the device: drawing time (printed on the serial monitor every 10 s), colours in sunlight, button feel, compass setup on the boat, real Wi-Fi sync, and power cuts.
+- Recommended fishing spot: the plotter ranks the server's valid predictions by probability and distance, leaves out expired and unsafe ones, and shows the best on a card under the chart. OK, OK goes there. Explore map steps through the nearest markers or moves the map under a cross. Tested on a PC, not yet on the boat.

@@ -455,18 +455,21 @@ docker compose restart ingestion
    ```cpp
    #pragma once
    #define MATSYA_WIFI_SSID      "Your_Hotspot_SSID"
-   #define MATSYA_WIFI_PASSWORD  "Your_Hotspot_Password"
-   #define MATSYA_BUNDLE_URL     "http://<YOUR-LAPTOP-LAN-IP>:8000/api/v1/marine_bundle"
+   #define MATSYA_WIFI_PASS      "Your_Hotspot_Password"
+   #define MATSYA_SYNC_URL       "http://<YOUR-LAPTOP-LAN-IP>:8000/api/v1/marine_bundle"
    ```
 3. Build and upload to your **DOIT ESP32 DEVKIT V1**:
    ```bash
    cd firmware
 
-   # Compile both 240x320 portrait v2 chartplotter and 320x240 classic HUD environments
-   pio run -e esp32_chartplotter_v2 -e esp32_garmin_classic
+   # Current firmware: the Matsya plotter (try it first in a browser: firmware/sim/index.html)
+   pio run -e esp32_matsya
 
-   # Upload portrait v2 firmware over USB (replace COM3 with your serial port)
-   pio run -e esp32_chartplotter_v2 -t upload --upload-port COM3
+   # Upload it over USB (replace COM3 with your serial port)
+   pio run -e esp32_matsya -t upload --upload-port COM3
+
+   # The two earlier screens still build
+   pio run -e esp32_chartplotter_v2 -e esp32_garmin_classic
 
    # Open 115200-baud serial telemetry monitor
    pio device monitor -b 115200

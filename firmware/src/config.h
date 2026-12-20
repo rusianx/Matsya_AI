@@ -58,7 +58,11 @@ constexpr uint32_t SD_SPI_FREQ_HZ          = 4000000;   // Conservative 4 MHz SD
 constexpr size_t   MAX_SPOTS               = 24;
 constexpr float    DEFAULT_CRUISE_KNOTS    = 6.0f;      // Fallback boat cruise speed for vector drift triangle when anchored
 constexpr float    KNOTS_TO_KMH            = 1.852f;
+#if MATSYA_USE_PLOTTER
+constexpr uint32_t COMPASS_CAL_DURATION_MS = 60000;     // long enough to turn the boat in a full circle
+#else
 constexpr uint32_t COMPASS_CAL_DURATION_MS = 10000;     // 10-second figure-eight calibration window
+#endif
 
 // Button Gesture Timings (ms)
 constexpr uint32_t BTN_DEBOUNCE_MS         = 35;
@@ -68,7 +72,7 @@ constexpr uint32_t BTN_SHORT_MAX_MS        = 1500;
 constexpr uint32_t BTN_LONG_CAL_MS         = 2500;
 constexpr uint32_t BTN_LONG_SYNC_MS        = 3000;
 
-constexpr const char* FIRMWARE_VERSION      = "2.1.0";
+constexpr const char* FIRMWARE_VERSION      = "3.0.0";
 constexpr const char* BUNDLE_SCHEMA_VERSION = "2.0";
 
 // Optional local-only credentials override (gitignored secrets.h) or NVS settings
@@ -76,6 +80,66 @@ constexpr const char* BUNDLE_SCHEMA_VERSION = "2.0";
 #if __has_include("secrets.h")
 #include "secrets.h"
 #endif
+#endif
+
+// Ranking of the recommended fishing spot; the formula is in plotter/recommend.h.
+#ifndef MATSYA_RANK_STRENGTH
+#define MATSYA_RANK_STRENGTH 1.0f  // weight of the predicted probability (exponent; 0 ignores it)
+#endif
+#ifndef MATSYA_RANK_NEAR
+#define MATSYA_RANK_NEAR 1.0f  // weight of being near (exponent; 0 ignores it)
+#endif
+#ifndef MATSYA_RANK_HALF_KM
+#define MATSYA_RANK_HALF_KM 25.0f  // a spot this far away counts half
+#endif
+#ifndef MATSYA_RANK_MAX_KM
+#define MATSYA_RANK_MAX_KM 60.0f  // further away is not "nearby"
+#endif
+#ifndef MATSYA_RANK_LAND_FACTOR
+#define MATSYA_RANK_LAND_FACTOR 0.5f  // land on the straight line there
+#endif
+#ifndef MATSYA_RANK_KEEP
+#define MATSYA_RANK_KEEP 1.1f  // another spot must be this much better to take over
+#endif
+#ifndef MATSYA_RANK_MIN_TIER
+#define MATSYA_RANK_MIN_TIER 1  // 0 also allows the model's "trace" cells
+#endif
+
+// Arrival at a destination; the rule is in plotter/expedition.h.
+#ifndef MATSYA_ARRIVE_M
+#define MATSYA_ARRIVE_M 120.0f  // this close is "there"
+#endif
+#ifndef MATSYA_ARRIVE_FIXES
+#define MATSYA_ARRIVE_FIXES 5  // good GPS positions in a row (about one a second)
+#endif
+#ifndef MATSYA_HOME_NEAR_M
+#define MATSYA_HOME_NEAR_M 1000.0f  // a trip started this close to HOME started from HOME
+#endif
+
+// Maritime boundaries and zones; the rules are in plotter/limits.h.
+#ifndef MATSYA_LIMIT_INTL_M
+#define MATSYA_LIMIT_INTL_M 18520.0f  // warn this far before the line with Pakistan (10 NM)
+#endif
+#ifndef MATSYA_LIMIT_EEZ_M
+#define MATSYA_LIMIT_EEZ_M 9260.0f  // before the 200 NM limit (5 NM)
+#endif
+#ifndef MATSYA_LIMIT_ZONE_M
+#define MATSYA_LIMIT_ZONE_M 1000.0f  // before a protected or regulated zone
+#endif
+#ifndef MATSYA_LIMIT_AHEAD_MIN
+#define MATSYA_LIMIT_AHEAD_MIN 10  // also warn when this course reaches it within so many minutes
+#endif
+#ifndef MATSYA_LIMIT_FIXES
+#define MATSYA_LIMIT_FIXES 3  // good GPS positions in a row before a side changes
+#endif
+#ifndef MATSYA_LIMIT_HYST_LINE_M
+#define MATSYA_LIMIT_HYST_LINE_M 200.0f  // come back this far over a line before it counts as left
+#endif
+#ifndef MATSYA_LIMIT_HYST_ZONE_M
+#define MATSYA_LIMIT_HYST_ZONE_M 60.0f  // the same for a zone
+#endif
+#ifndef MATSYA_LIMIT_MAX_AGE_DAYS
+#define MATSYA_LIMIT_MAX_AGE_DAYS 365  // older boundary data is marked as old
 #endif
 
 #ifndef MATSYA_WIFI_SSID
@@ -137,6 +201,7 @@ struct SeaConditions {
   bool         hasLiveWind     = false;
   bool         hasLiveSst      = false;
   bool         hasLiveCurrent  = false;
+  bool         hasCachedSnapshot = false;
   bool         isStale         = true;
   char         forecastTime[24]   = "UNAVAILABLE";
   char         validUntil[24]     = "UNAVAILABLE";
@@ -146,7 +211,36 @@ struct SeaConditions {
   DistrictCondition districts[5];
 };
 
+// spots[] of the bundle: places the server names itself. Today these are its best model cells.
+constexpr size_t MAX_NAMED_SPOTS = 24;
+struct RuntimeNamedSpot {
+  char    id[8];
+  char    name[24];
+  float   lat;
+  float   lon;
+  float   depthM;         // 0 = not supplied
+  uint8_t confidencePct;  // as supplied
+};
+
+// Dates and origin of the fishing predictions in gMarineStore. UTC epochs, 0 = not known.
+struct SpotMeta {
+  uint32_t predictedAt = 0;      // when the model ran
+  uint32_t pfzIssued   = 0;      // INCOIS advisory date
+  uint32_t pfzUntil    = 0;      // INCOIS advisory validity
+  uint32_t syncedAt    = 0;      // when this device received them
+  bool     inputsStale = false;  // the model itself reports old input data
+  bool     synced      = false;  // false = the copy built into the firmware
+  uint32_t generatedAt = 0;      // when the server made the package
+  uint16_t cellsSent   = 0;      // how many the package held; more than stored means no room or bad positions
+  uint16_t zonesSent   = 0;
+  uint32_t chlAt       = 0;      // when the satellite saw the chlorophyll
+  char     schema[8]   = "";     // schema_version of the package
+  char     model[28]   = "";     // provenance.model_version
+  char     mode[24]    = "";     // provenance.prediction_mode, e.g. seasonal_climatology
+};
+
 struct MarineBundle {
+  SpotMeta      spotMeta;
   bool          loaded          = false;
   char          generatedAt[28] = "EMBEDDED FALLBACK";
   char          region[24]      = "Maharashtra Coast";
@@ -155,10 +249,13 @@ struct MarineBundle {
   uint32_t      bundleBytes     = 0;
   uint32_t      syncedAtEpoch   = 0;
   bool          fromSd          = false;
+  bool          fromNvs         = false;
   bool          fromWifi        = false;
   SeaConditions conditions;
   Spot          spots[MAX_SPOTS];
   size_t        spotCount       = 0;
+  RuntimeNamedSpot named[MAX_NAMED_SPOTS] = {};
+  uint8_t       namedCount      = 0;
 };
 
 struct GpsFix {

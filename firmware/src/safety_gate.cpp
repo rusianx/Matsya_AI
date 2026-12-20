@@ -131,6 +131,15 @@ bool SafetyGateManager::isPointEastOfCoast(double lat, double lon) {
   return false;
 }
 
+bool SafetyGateManager::protectedAreaAt(int i, const char*& name, float& lat, float& lon, float& radiusM) {
+  if (i < 0 || i >= (int)kProtectedZoneN) return false;
+  name = kProtectedZones[i].name;
+  lat = kProtectedZones[i].lat;
+  lon = kProtectedZones[i].lon;
+  radiusM = kProtectedZones[i].radiusM;
+  return true;
+}
+
 bool SafetyGateManager::isInsideProtectedArea(double lat, double lon, char* outName, size_t outCap) {
   for (size_t i = 0; i < kProtectedZoneN; ++i) {
     const float d = NavMath::haversineDistanceMeters(lat, lon, kProtectedZones[i].lat, kProtectedZones[i].lon);
@@ -215,7 +224,8 @@ void SafetyGateManager::evaluate(
     double targetLat,
     double targetLon,
     bool targetValid,
-    uint32_t nowMs) {
+    uint32_t nowMs,
+    const SafetyExtra* extra) {
   bool seenThisPass[SGC_COUNT];
   memset(seenThisPass, 0, sizeof(seenThisPass));
   activeCount_ = 0;
@@ -316,12 +326,67 @@ void SafetyGateManager::evaluate(
         nowMs);
   }
 
-  if (cond.safetyStatus[0] != '\0' &&
+  if (extra) {
+    if (extra->officialLevel >= 2) {
+      seenThisPass[SGC_OFFICIAL_WARN] = true;
+      snprintf(detail, sizeof(detail), "%.47s", extra->officialText ? extra->officialText : "");
+      raiseCondition(SGC_OFFICIAL_WARN, extra->officialLevel >= 3 ? SG_CRITICAL : SG_WARNING,
+                     "OFFICIAL WARNING", detail, "Heed INCOIS / IMD bulletin", nowMs);
+    }
+    if (!extra->wxPresent) {
+      seenThisPass[SGC_WX_NONE] = true;
+      raiseCondition(SGC_WX_NONE, SG_WARNING, "NO WEATHER DATA", "", "Sync at harbour", nowMs);
+    } else if (extra->wxStale) {
+      seenThisPass[SGC_WX_STALE] = true;
+      raiseCondition(SGC_WX_STALE, SG_WARNING, "WEATHER IS OLD", "", "Sync at harbour", nowMs);
+    }
+    const bool waveSoon = extra->waveSoonM >= waveThr && !(cond.hasLiveWave && cond.waveHeightM >= waveThr);
+    const bool windSoon = extra->windSoonKt >= windThr && !(cond.hasLiveWind && cond.windSpeedKnots >= windThr);
+    if (waveSoon || windSoon) {
+      seenThisPass[SGC_SEA_BUILDING] = true;
+      raiseCondition(SGC_SEA_BUILDING, SG_WARNING, "ROUGH SEA COMING", "Above your limit within 6 h", "Plan to return", nowMs);
+    }
+    if (extra->batteryPct >= 0 && extra->batteryPct < 20) {
+      seenThisPass[SGC_LOW_BATTERY] = true;
+      snprintf(detail, sizeof(detail), "%.0f%%", extra->batteryPct);
+      raiseCondition(SGC_LOW_BATTERY, extra->batteryPct < 8 ? SG_CRITICAL : SG_WARNING, "BATTERY LOW", detail, "Charge or go home", nowMs);
+    }
+    if (extra->rockAheadM >= 0) {
+      seenThisPass[SGC_ROCK_AHEAD] = true;
+      raiseCondition(SGC_ROCK_AHEAD, SG_WARNING, "ROCK AHEAD", "", "Slow down, steer away", nowMs);
+    }
+    if (extra->landAheadM >= 0) {
+      seenThisPass[SGC_LAND_AHEAD] = true;
+      raiseCondition(SGC_LAND_AHEAD, SG_WARNING, "LAND AHEAD", "", "Slow down, steer away", nowMs);
+    }
+    // Several boundaries share one code, so whether it was seen comes with the boundary.
+    auto limit = [&](uint8_t code, const LimitAlert& a, const char* title, const char* action) {
+      if (!a.on) return;
+      seenThisPass[code] = true;
+      raiseCondition(code, a.severity, title, a.name ? a.name : "", action, nowMs);
+      acked_[code] = a.seen;
+      if (activeCount_) active_[activeCount_ - 1].acknowledged = a.seen;
+    };
+    limit(SGC_LIMIT_CROSSED, extra->crossed, "BOUNDARY CROSSED", "Check position, turn back");
+    limit(SGC_MPA_ZONE, extra->zone, "PROTECTED AREA", "Check local fishing rules");
+    limit(SGC_LIMIT_NEAR, extra->limitNear, "BOUNDARY NEAR", "Check position");
+    limit(SGC_ZONE_NEAR, extra->zoneNear, "ZONE NEAR", "Check position");
+    if (extra->limitUnsure) {
+      seenThisPass[SGC_LIMIT_UNSURE] = true;
+      raiseCondition(SGC_LIMIT_UNSURE, SG_WARNING, "BORDER UNCERTAIN", "GPS accuracy too low", "Keep away from the line", nowMs);
+    }
+    if (extra->limitNoData) {
+      seenThisPass[SGC_LIMIT_DATA] = true;
+      raiseCondition(SGC_LIMIT_DATA, SG_WARNING, "BOUNDARY DATA", "Missing here, or old", "Sync at harbour", nowMs);
+    }
+  } else if (cond.safetyStatus[0] != '\0' &&
       strcmp(cond.safetyStatus, "SAFE_CONFIRMED") != 0 &&
       strcmp(cond.safetyStatus, "NORMAL") != 0 &&
       strcmp(cond.safetyStatus, "NO_WARN_DATA") != 0 &&
+      strcmp(cond.safetyStatus, "NO_ACTIVE_BULLETIN") != 0 &&
       strcmp(cond.safetyStatus, "UNAVAILABLE") != 0) {
     const bool crit = (strcmp(cond.safetyStatus, "SEVERE") == 0 ||
+                       strcmp(cond.safetyStatus, "UNSAFE") == 0 ||
                        strcmp(cond.safetyStatus, "CYCLONE") == 0);
     seenThisPass[SGC_OFFICIAL_WARN] = true;
     snprintf(detail, sizeof(detail), "Status:%s Src:%.22s",
@@ -337,7 +402,7 @@ void SafetyGateManager::evaluate(
   // 5. Shore proximity & MPA checks (using GPS when valid)
   if (gps.valid) {
     lastCoastDistM_ = computeCoastDistanceMeters(gps.latitude, gps.longitude);
-    if (lastCoastDistM_ < 300.0f) {
+    if (!extra && lastCoastDistM_ < 300.0f) {
       const bool crit = (lastCoastDistM_ < 150.0f);
       seenThisPass[SGC_SHORE_PROX] = true;
       snprintf(detail, sizeof(detail), "%.0fm from coast polyline", lastCoastDistM_);
@@ -350,7 +415,7 @@ void SafetyGateManager::evaluate(
     }
 
     char mpaName[28];
-    if (isInsideProtectedArea(gps.latitude, gps.longitude, mpaName, sizeof(mpaName))) {
+    if (!extra && isInsideProtectedArea(gps.latitude, gps.longitude, mpaName, sizeof(mpaName))) {
       seenThisPass[SGC_MPA_ZONE] = true;
       snprintf(detail, sizeof(detail), "Inside %.26s", mpaName);
       raiseCondition(
@@ -365,7 +430,7 @@ void SafetyGateManager::evaluate(
   }
 
   // 6. Active Target / Waypoint onshore safety check
-  if (targetValid && (isPointEastOfCoast(targetLat, targetLon) || computeCoastDistanceMeters(targetLat, targetLon) < 150.0f)) {
+  if (!extra && targetValid && (isPointEastOfCoast(targetLat, targetLon) || computeCoastDistanceMeters(targetLat, targetLon) < 150.0f)) {
     seenThisPass[SGC_TARGET_ON_SHORE] = true;
     raiseCondition(
         SGC_TARGET_ON_SHORE, SG_WARNING,
@@ -376,7 +441,7 @@ void SafetyGateManager::evaluate(
   }
 
   // 7. Compass, SD & Sync operational notices
-  if (!compass.sensorReady) {
+  if (extra ? !extra->compassOk : !compass.sensorReady) {
     seenThisPass[SGC_COMPASS_FAULT] = true;
     raiseCondition(
         SGC_COMPASS_FAULT, SG_WARNING,
@@ -394,7 +459,7 @@ void SafetyGateManager::evaluate(
         nowMs);
   }
 
-  if (!sdPresent) {
+  if (!sdPresent && !extra) {
     seenThisPass[SGC_SD_ABSENT] = true;
     raiseCondition(
         SGC_SD_ABSENT, SG_INFO,
@@ -404,7 +469,7 @@ void SafetyGateManager::evaluate(
         nowMs);
   }
 
-  if (syncFailures > 0 || (cond.isStale && !bundle.fromSd && !bundle.fromWifi)) {
+  if (syncFailures > 0 || (!extra && cond.isStale && !bundle.fromSd && !bundle.fromWifi)) {
     seenThisPass[SGC_SYNC_STALE] = true;
     if (syncFailures > 0 && syncErr && syncErr[0] != '\0') {
       snprintf(detail, sizeof(detail), "Sync fail (%u): %.28s", syncFailures, syncErr);
@@ -477,8 +542,10 @@ const SafetyAlertRecord* SafetyGateManager::historyAt(size_t newestFirstIdx) con
 
 void SafetyGateManager::acknowledgeHighest() {
   const SafetyAlertRecord* top = highestUnacked();
-  if (!top) return;
-  const uint8_t code = top->code;
+  if (top) acknowledge(top->code);
+}
+
+void SafetyGateManager::acknowledge(uint8_t code) {
   if (code < SGC_COUNT) acked_[code] = true;
   for (uint8_t i = 0; i < activeCount_; ++i) {
     if (active_[i].code == code) {

@@ -6,8 +6,12 @@
 
 #ifdef ARDUINO
 #include <Arduino.h>
-#include <Preferences.h>
 #include <SD.h>
+#endif
+// The PC simulator supplies its own Preferences, so saving and loading run the same code there.
+#if defined(ARDUINO) || defined(MATSYA_SIM)
+#include <Preferences.h>
+#define MATSYA_HAS_PREFS 1
 #endif
 
 MarineFeaturesManager gMarineFeatures;
@@ -62,7 +66,7 @@ void MarineFeaturesManager::begin(bool sdReady, float defaultAnchorRadiusM) {
 
 void MarineFeaturesManager::update(const GpsFix& gps, bool sdReady, uint32_t nowMs) {
   // 1. Update active MOB range & bearing continuously
-  if (mob_.active) {
+  if (mob_.active && mob_.posKnown && gps.valid) {
     mob_.distMeters = NavMath::haversineDistanceMeters(gps.latitude, gps.longitude, mob_.lat, mob_.lon);
     mob_.bearingDeg = NavMath::computeTrueBearingDeg(gps.latitude, gps.longitude, mob_.lat, mob_.lon);
   }
@@ -90,18 +94,28 @@ void MarineFeaturesManager::update(const GpsFix& gps, bool sdReady, uint32_t now
       if (gps.sogKnots >= 0.4f) {
         trip_.movingSec += dtSec;
       }
-      if (gps.sogKnots > trip_.maxSogKnots) {
+      if (gps.sogKnots > trip_.maxSogKnots && !gps.hdopDegraded && !gps.positionJump) {
         trip_.maxSogKnots = gps.sogKnots;
       }
       if (trip_.hasLastFix) {
+        // Measure from the last counted point, so slow movement adds up instead of being
+        // dropped every second. 8 m is above GPS jitter at rest. A jump faster than 40 kt is ignored.
         const double stepM = NavMath::haversineDistanceMeters(trip_.lastLat, trip_.lastLon, gps.latitude, gps.longitude);
-        if (stepM >= 2.0 && stepM <= 250.0) {
-          trip_.distanceMeters += stepM;
+        const double dt = (nowMs - trip_.lastStepMs) / 1000.0;
+        if (stepM >= 8.0) {
+          if (gps.sogKnots >= 0.4f && stepM <= 20.6 * (dt > 1.0 ? dt : 1.0)) {
+            trip_.distanceMeters += stepM;
+          }
+          trip_.lastLat = gps.latitude;
+          trip_.lastLon = gps.longitude;
+          trip_.lastStepMs = nowMs;
         }
+      } else {
+        trip_.lastLat = gps.latitude;
+        trip_.lastLon = gps.longitude;
+        trip_.lastStepMs = nowMs;
+        trip_.hasLastFix = true;
       }
-      trip_.lastLat = gps.latitude;
-      trip_.lastLon = gps.longitude;
-      trip_.hasLastFix = true;
 
       if (trip_.movingSec > 0) {
         const double avgMs = trip_.distanceMeters / static_cast<double>(trip_.movingSec);
@@ -149,7 +163,10 @@ void MarineFeaturesManager::update(const GpsFix& gps, bool sdReady, uint32_t now
 }
 
 bool MarineFeaturesManager::triggerMob(const GpsFix& gps, uint32_t nowMs) {
+  if (mob_.active) return true;  // a second press must never move the saved position
   mob_.active = true;
+  mob_.posKnown = gps.valid || hasLastTrackPt_;
+  mob_.posWasOld = !gps.valid && hasLastTrackPt_;
   if (gps.valid) {
     mob_.lat = gps.latitude;
     mob_.lon = gps.longitude;
@@ -163,8 +180,10 @@ bool MarineFeaturesManager::triggerMob(const GpsFix& gps, uint32_t nowMs) {
   mob_.markedAtMs = nowMs;
   mob_.utcHour = gps.utcHour;
   mob_.utcMin = gps.utcMinute;
-  mob_.distMeters = NavMath::haversineDistanceMeters(gps.latitude, gps.longitude, mob_.lat, mob_.lon);
-  mob_.bearingDeg = NavMath::computeTrueBearingDeg(gps.latitude, gps.longitude, mob_.lat, mob_.lon);
+  if (mob_.posKnown) {
+    mob_.distMeters = NavMath::haversineDistanceMeters(gps.latitude, gps.longitude, mob_.lat, mob_.lon);
+    mob_.bearingDeg = NavMath::computeTrueBearingDeg(gps.latitude, gps.longitude, mob_.lat, mob_.lon);
+  }
   saveMobToNvs();
   return true;
 }
@@ -203,6 +222,29 @@ void MarineFeaturesManager::adjustAnchorRadius(float deltaM) {
 }
 
 int8_t MarineFeaturesManager::addWaypointAtBoat(const GpsFix& gps, const char* prefix, bool sdReady) {
+  const int8_t slot = addWaypoint(gps.latitude, gps.longitude, gps.valid ? 0 : 1, prefix, sdReady);
+  if (slot >= 0) {
+    activeWaypointIdx_ = slot;
+    saveWaypointsToNvs();
+  }
+  return slot;
+}
+
+void MarineFeaturesManager::restoreTrip(const TripStats& t) {
+  trip_ = t;
+  trip_.hasLastFix = false;
+  trip_.lastTickMs = 0;
+  trip_.lastStepMs = 0;
+  trip_.tracking = true;
+}
+
+void MarineFeaturesManager::restoreTrackPoint(const TrackPoint& p) {
+  track_[trackHead_] = p;
+  trackHead_ = (trackHead_ + 1) % MAX_TRACK_POINTS;
+  if (trackCount_ < MAX_TRACK_POINTS) trackCount_++;
+}
+
+int8_t MarineFeaturesManager::addWaypoint(double lat, double lon, uint8_t kind, const char* prefix, bool sdReady) {
   int8_t slot = -1;
   for (size_t i = 0; i < MAX_WAYPOINTS; ++i) {
     if (!waypoints_[i].used) {
@@ -215,12 +257,11 @@ int8_t MarineFeaturesManager::addWaypointAtBoat(const GpsFix& gps, const char* p
   WaypointSlot& wp = waypoints_[slot];
   memset(&wp, 0, sizeof(wp));
   wp.used = true;
-  wp.lat = gps.latitude;
-  wp.lon = gps.longitude;
-  wp.kind = gps.valid ? 0 : 1;
+  wp.lat = lat;
+  wp.lon = lon;
+  wp.kind = kind;
   snprintf(wp.name, sizeof(wp.name), "%s%02d", (prefix && prefix[0]) ? prefix : "WPT", slot + 1);
 
-  activeWaypointIdx_ = slot;
   saveWaypointsToNvs();
   exportWaypointsToSd(sdReady);
   return slot;
@@ -290,7 +331,7 @@ void MarineFeaturesManager::clearTrackAndTrip(bool sdReady) {
 }
 
 void MarineFeaturesManager::saveMobToNvs() {
-#ifdef ARDUINO
+#ifdef MATSYA_HAS_PREFS
   Preferences prefs;
   if (!prefs.begin(NVS_MOB_NS, false)) return;
   prefs.putBool("active", mob_.active);
@@ -298,12 +339,14 @@ void MarineFeaturesManager::saveMobToNvs() {
   prefs.putDouble("lon", mob_.lon);
   prefs.putUChar("uHr", mob_.utcHour);
   prefs.putUChar("uMin", mob_.utcMin);
+  prefs.putBool("pos", mob_.posKnown);
+  prefs.putBool("old", mob_.posWasOld);
   prefs.end();
 #endif
 }
 
 void MarineFeaturesManager::loadMobFromNvs() {
-#ifdef ARDUINO
+#ifdef MATSYA_HAS_PREFS
   Preferences prefs;
   if (!prefs.begin(NVS_MOB_NS, true)) return;
   mob_.active = prefs.getBool("active", false);
@@ -311,6 +354,8 @@ void MarineFeaturesManager::loadMobFromNvs() {
   mob_.lon = prefs.getDouble("lon", 0.0);
   mob_.utcHour = prefs.getUChar("uHr", 0);
   mob_.utcMin = prefs.getUChar("uMin", 0);
+  mob_.posKnown = prefs.getBool("pos", true);
+  mob_.posWasOld = prefs.getBool("old", false);
   prefs.end();
   if (mob_.active && (mob_.lat < -90.0 || mob_.lat > 90.0 || mob_.lon < -180.0 || mob_.lon > 180.0)) {
     mob_.active = false;
@@ -319,7 +364,7 @@ void MarineFeaturesManager::loadMobFromNvs() {
 }
 
 void MarineFeaturesManager::saveWaypointsToNvs() {
-#ifdef ARDUINO
+#ifdef MATSYA_HAS_PREFS
   Preferences prefs;
   if (!prefs.begin(NVS_WPT_NS, false)) return;
   prefs.putBytes("slots", waypoints_, sizeof(waypoints_));
@@ -329,7 +374,7 @@ void MarineFeaturesManager::saveWaypointsToNvs() {
 }
 
 void MarineFeaturesManager::loadWaypointsFromNvs() {
-#ifdef ARDUINO
+#ifdef MATSYA_HAS_PREFS
   Preferences prefs;
   if (!prefs.begin(NVS_WPT_NS, true)) return;
   const size_t got = prefs.getBytesLength("slots");

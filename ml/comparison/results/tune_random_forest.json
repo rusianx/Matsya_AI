@@ -1,0 +1,152 @@
+[
+ {
+  "config": {
+   "depth": null,
+   "leaf": 5,
+   "feats": "sqrt",
+   "weight": 0.5
+  },
+  "val_pr_auc": 0.42488686883268145,
+  "rounds": 400
+ },
+ {
+  "config": {
+   "depth": 14,
+   "leaf": 20,
+   "feats": 0.2,
+   "weight": 0.5
+  },
+  "val_pr_auc": 0.42714272154541716,
+  "rounds": 400
+ },
+ {
+  "config": {
+   "depth": 14,
+   "leaf": 10,
+   "feats": "sqrt",
+   "weight": 1.0
+  },
+  "val_pr_auc": 0.4231824400320982,
+  "rounds": 400
+ },
+ {
+  "config": {
+   "depth": 14,
+   "leaf": 5,
+   "feats": 0.5,
+   "weight": 0.0
+  },
+  "val_pr_auc": 0.4155654214337117,
+  "rounds": 400
+ },
+ {
+  "config": {
+   "depth": 18,
+   "leaf": 1,
+   "feats": "sqrt",
+   "weight": 1.0
+  },
+  "val_pr_auc": 0.4013423075252267,
+  "rounds": 400
+ },
+ {
+  "config": {
+   "depth": 14,
+   "leaf": 20,
+   "feats": 0.35,
+   "weight": 0.0
+  },
+  "val_pr_auc": 0.42297191687883195,
+  "rounds": 400
+ },
+ {
+  "config": {
+   "depth": null,
+   "leaf": 3,
+   "feats": "sqrt",
+   "weight": 0.5
+  },
+  "val_pr_auc": 0.42185315049200084,
+  "rounds": 400
+ },
+ {
+  "config": {
+   "depth": null,
+   "leaf": 1,
+   "feats": 0.35,
+   "weight": 0.5
+  },
+  "val_pr_auc": 0.4033474994973137,
+  "rounds": 400
+ },
+ {
+  "config": {
+   "depth": 10,
+   "leaf": 5,
+   "feats": 0.5,
+   "weight": 0.5
+  },
+  "val_pr_auc": 0.42585986480573457,
+  "rounds": 400
+ },
+ {
+  "config": {
+   "depth": 14,
+   "leaf": 5,
+   "feats": 0.5,
+   "weight": 0.0
+  },
+  "val_pr_auc": 0.4155654214337117,
+  "rounds": 400
+ },
+ {
+  "config": {
+   "depth": null,
+   "leaf": 1,
+   "feats": 0.5,
+   "weight": 0.0
+  },
+  "val_pr_auc": 0.3953140281997867,
+  "rounds": 400
+ },
+ {
+  "config": {
+   "depth": 14,
+   "leaf": 10,
+   "feats": "sqrt",
+   "weight": 1.0
+  },
+  "val_pr_auc": 0.4231824400320982,
+  "rounds": 400
+ },
+ {
+  "config": {
+   "depth": 18,
+   "leaf": 3,
+   "feats": "sqrt",
+   "weight": 1.0
+  },
+  "val_pr_auc": 0.41335261440557225,
+  "rounds": 400
+ },
+ {
+  "config": {
+   "depth": 10,
+   "leaf": 20,
+   "feats": 0.35,
+   "weight": 0.5
+  },
+  "val_pr_auc": 0.4270459680130783,
+  "rounds": 400
+ },
+ {
+  "config": {
+   "depth": 10,
+   "leaf": 20,
+   "feats": "sqrt",
+   "weight": 1.0
+  },
+  "val_pr_auc": 0.4214159571259927,
+  "rounds": 400
+ }
+]

@@ -19,6 +19,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
+import { writeChlorophyllPoints } from './chlorophyll_points.mjs';
 
 // Govt/research endpoints in India occasionally present incomplete intermediate chains
 process.env.NODE_TLS_REJECT_UNAUTHORIZED = process.env.NODE_TLS_REJECT_UNAUTHORIZED || '0';
@@ -481,6 +482,7 @@ async function acquireChlorophyll() {
     png_sha256: pngAsset.sha256,
   };
   const jsonAsset = writeAsset('chlorophyll-latest.json', JSON.stringify(metaJson, null, 2));
+  if (validCount > 0) writeChlorophyllPoints(OUT_DIR); // values per model square, for the boat device
   console.log('  -> Chlorophyll raster:', pngAsset.filename, `${lons.length}x${lats.length}`, 'valid px:', validCount, 'time:', actualTime);
   return { ...metaJson, ...jsonAsset };
 }

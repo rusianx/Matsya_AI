@@ -7,6 +7,11 @@
 #endif
 
 namespace {
+#if MATSYA_USE_PLOTTER
+constexpr uint8_t THEME_CHOICES = 4;
+#else
+constexpr uint8_t THEME_CHOICES = 3;
+#endif
 void safeCopy(char* dst, size_t dstLen, const char* src) {
   if (!dst || dstLen == 0) return;
   if (!src) {
@@ -46,6 +51,17 @@ void MarineSettings::resetDefaults() {
   gpsStaleSec     = 15;
   anchorRadiusM   = 50.0f;
 
+  marathi = tempF = pressMbar = false;
+  depthUnit = 0;
+  homeIdx = 0;
+  homeKind = 0;
+  homeLat = homeLon = 0;
+  showLimits = true;
+  showSoundings = showHazards = true;
+  spotMask    = 31;
+  spotNames   = spotGrid = true;
+  spotScores  = spotByScore = false;
+
   safeCopy(wifiSsid, sizeof(wifiSsid), MATSYA_WIFI_SSID);
   safeCopy(wifiPass, sizeof(wifiPass), MATSYA_WIFI_PASS);
   safeCopy(syncUrl,  sizeof(syncUrl),  MATSYA_SYNC_URL);
@@ -64,7 +80,7 @@ bool SettingsStore::load(MarineSettings& out) {
   }
 
   const uint8_t ver = prefs.getUChar("cfg_ver", 1);
-  out.theme             = prefs.getUChar("theme", out.theme) % 3;
+  out.theme             = prefs.getUChar("theme", out.theme) % THEME_CHOICES;
   out.unitsNm           = prefs.getBool("units_nm", out.unitsNm);
   out.speedKmh          = prefs.getBool("spd_kmh", out.speedKmh);
   out.magDeclinationDeg = prefs.getFloat("mag_decl", out.magDeclinationDeg);
@@ -86,6 +102,23 @@ bool SettingsStore::load(MarineSettings& out) {
   out.maxHdopWarn     = prefs.getFloat("w_hdop", out.maxHdopWarn);
   out.gpsStaleSec     = prefs.getUShort("w_gps_s", out.gpsStaleSec);
   out.anchorRadiusM   = prefs.getFloat("anc_rad", out.anchorRadiusM);
+
+  out.marathi       = prefs.getBool("lang_mr", out.marathi);
+  out.tempF         = prefs.getBool("u_tempf", out.tempF);
+  out.pressMbar     = prefs.getBool("u_mbar", out.pressMbar);
+  out.depthUnit     = prefs.getUChar("u_depth", out.depthUnit) % 3;
+  out.homeIdx       = prefs.getUChar("home", out.homeIdx);
+  out.homeKind      = prefs.getUChar("home_kind", out.homeKind) % 3;
+  out.homeLat       = prefs.getDouble("home_la", out.homeLat);
+  out.homeLon       = prefs.getDouble("home_lo", out.homeLon);
+  out.showLimits    = prefs.getBool("lyr_lim", out.showLimits);
+  out.showSoundings = prefs.getBool("lyr_snd", out.showSoundings);
+  out.showHazards   = prefs.getBool("lyr_haz", out.showHazards);
+  out.spotMask      = prefs.getUChar("sp_mask", out.spotMask) & 31;
+  out.spotNames     = prefs.getBool("sp_name", out.spotNames);
+  out.spotGrid      = prefs.getBool("sp_grid", out.spotGrid);
+  out.spotScores    = prefs.getBool("sp_score", out.spotScores);
+  out.spotByScore   = prefs.getBool("sp_best", out.spotByScore);
 
   String sSsid = prefs.getString("w_ssid", out.wifiSsid);
   String sPass = prefs.getString("w_pass", out.wifiPass);
@@ -109,7 +142,7 @@ bool SettingsStore::save(const MarineSettings& in) {
   }
 
   prefs.putUChar("cfg_ver", kCfgSchemaVer);
-  prefs.putUChar("theme", in.theme % 3);
+  prefs.putUChar("theme", in.theme % THEME_CHOICES);
   prefs.putBool("units_nm", in.unitsNm);
   prefs.putBool("spd_kmh", in.speedKmh);
   prefs.putFloat("mag_decl", in.magDeclinationDeg);
@@ -131,6 +164,23 @@ bool SettingsStore::save(const MarineSettings& in) {
   prefs.putFloat("w_hdop", in.maxHdopWarn);
   prefs.putUShort("w_gps_s", in.gpsStaleSec);
   prefs.putFloat("anc_rad", in.anchorRadiusM);
+
+  prefs.putBool("lang_mr", in.marathi);
+  prefs.putBool("u_tempf", in.tempF);
+  prefs.putBool("u_mbar", in.pressMbar);
+  prefs.putUChar("u_depth", in.depthUnit);
+  prefs.putUChar("home", in.homeIdx);
+  prefs.putUChar("home_kind", in.homeKind);
+  prefs.putDouble("home_la", in.homeLat);
+  prefs.putDouble("home_lo", in.homeLon);
+  prefs.putBool("lyr_lim", in.showLimits);
+  prefs.putBool("lyr_snd", in.showSoundings);
+  prefs.putBool("lyr_haz", in.showHazards);
+  prefs.putUChar("sp_mask", in.spotMask);
+  prefs.putBool("sp_name", in.spotNames);
+  prefs.putBool("sp_grid", in.spotGrid);
+  prefs.putBool("sp_score", in.spotScores);
+  prefs.putBool("sp_best", in.spotByScore);
 
   prefs.putString("w_ssid", in.wifiSsid);
   prefs.putString("w_pass", in.wifiPass);

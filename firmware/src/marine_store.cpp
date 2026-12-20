@@ -12,12 +12,23 @@
 MarineRuntimeStore gMarineStore;
 
 MarineRuntimeStore::MarineRuntimeStore()
-  : cellCount(0), pfzCount(0) {
+  : cellCount(0), pfzCount(0), namedCount(0) {
+  std::memset(named, 0, sizeof(named));
   std::memset(cells, 0, sizeof(cells));
   std::memset(pfzPoints, 0, sizeof(pfzPoints));
 }
 
 void MarineRuntimeStore::initFromEmbeddedFallback() {
+  meta = SpotMeta();
+  meta.predictedAt = PHASE4_PREDICTED_AT;
+  meta.inputsStale = true;
+  std::strcpy(meta.model, "Phase4_SpatioOcean_v1");
+  std::strcpy(meta.mode, "seasonal_climatology");
+  meta.cellsSent = PHASE4_CELL_COUNT;
+  namedCount = 0;
+#if MATSYA_USE_PLOTTER
+  conditions = SeaConditions();
+#endif
   cellCount = PHASE4_CELL_COUNT;
   for (size_t i = 0; i < PHASE4_CELL_COUNT; ++i) {
     cells[i].lat              = kPhase4Cells[i].lat;
@@ -26,6 +37,7 @@ void MarineRuntimeStore::initFromEmbeddedFallback() {
     cells[i].habPct           = kPhase4Cells[i].habPct;
     cells[i].tier             = kPhase4Cells[i].tier;
     cells[i].distKmX10        = kPhase4Cells[i].distKmX10;
+    cells[i].chlX100          = CHL_UNKNOWN;
     cells[i].consistencyYears = 0; // Not present in compact flash table; populated on sync when available
   }
 

@@ -1,0 +1,488 @@
+# key	English	Marathi (needs a native-speaker review before release)
+CHART	Chart	नकाशा
+STEER	Steer	दिशा
+WEATHER	Weather	हवामान
+DATA	Data	माहिती
+WAYPOINTS	Waypoints	ठिकाणे
+OPTIONS	Options	पर्याय
+UP	Up	वर
+DOWN	Down	खाली
+OPEN	Open	उघडा
+BACK	Back	मागे
+MENU	Menu	मेनू
+CHANGE	Change	बदला
+GO	Go	चला
+YES	Yes	हो
+NO	No	नाही
+SEEN	Seen	पाहिले
+START	Start	सुरू
+STOP	Stop	थांबा
+GRAPH	Graph	आलेख
+NOW	Now	आता
+SYNC	Sync	सिंक
+TURN_AXIS	Turn	दिशा बदला
+HOLD_OK_GO	Hold OK: go here	OK दाबून ठेवा: इथे चला
+HOLD_OK_CLEAR	Hold OK to clear	रद्द: OK दाबून ठेवा
+NO_GPS	NO GPS	GPS नाही
+GPS_LOST	GPS LOST	GPS गेला
+GPS_SEARCH	Searching for GPS	GPS शोधत आहे
+GPS_BACK	GPS restored	GPS परत आला
+LAST_POS	Last known position	शेवटचे माहीत स्थान
+NA	N/A	उपलब्ध नाही
+NO_SENSOR	Sensor unavailable	सेन्सर उपलब्ध नाही
+NO_DATA	No data. Sync at harbour.	माहिती नाही. बंदरात सिंक करा.
+SRC_FORECAST	Forecast	अंदाज
+SRC_PAST	Past (model)	मागील (मॉडेल)
+SRC_SENSOR	Measured	मोजलेले
+SRC_CALC	Calculated	गणना
+SRC_GPS	From GPS	GPS वरून
+SRC_OLD	OLD	जुने
+WX_NO_CLOCK	No clock, from	घड्याळ नाही, माहिती
+SOG	SOG	वेग
+COG	COG	मार्ग
+HDG	HDG	दिशा
+DIST	Distance	अंतर
+TO_GO	To go	उरलेले
+BEARING	Bearing	दिशाकोन
+ETA	Arrive	पोहोच
+TIME_LEFT	Time left	उरलेला वेळ
+XTE	Off track	मार्गाबाहेर
+PROGRESS	Route done	मार्ग पूर्ण
+POINT	Point	ठिकाण
+STRAIGHT	Straight on	सरळ चला
+TURN_L	Turn left	डावीकडे वळा
+TURN_R	Turn right	उजवीकडे वळा
+TURN_BACK	Turn around	मागे वळा
+NO_DIR	No direction	दिशा मिळत नाही
+NO_DIR_HELP	Move the boat and the arrow returns	बोट चालवा, बाण परत येईल
+HOLD_HDG	Hold your heading until GPS returns	GPS येईपर्यंत दिशा बदलू नका
+NO_DEST	No destination	ठिकाण निवडले नाही
+NO_DEST_HELP	Choose one in Waypoints	ठिकाणे मधून निवडा
+ARRIVED	You have arrived	तुम्ही पोहोचलात
+NEXT_PT	Next point	पुढचे ठिकाण
+TEMP	Temperature	तापमान
+WIND	Wind	वारा
+WAVES	Waves	लाटा
+SWELL	Swell	उसळ
+CURRENT	Current, tide	प्रवाह, भरती
+SKY	Air and sky	हवा
+AIR_TEMP	Air	हवा
+SEA_TEMP	Sea surface	समुद्र पृष्ठभाग
+WATER_TEMP	Water at boat	बोटीजवळचे पाणी
+ENGINE_TEMP	Engine	इंजिन
+BATT_TEMP	Battery	बॅटरी
+GUSTS	Gusts	झोत
+DIRECTION	From	कुठून
+TOWARDS	Towards	कुठे
+AVG24	Average 24 h	सरासरी २४ तास
+MAX24	Highest 24 h	कमाल २४ तास
+TREND	Trend	कल
+RISING	Rising	वाढत आहे
+FALLING	Falling	कमी होत आहे
+STEADY	Steady	स्थिर
+LIMIT	Your limit	तुमची मर्यादा
+WITHIN	Within limit	मर्यादेत
+NEAR	Near limit	मर्यादेजवळ
+ABOVE	Above limit	मर्यादेपेक्षा जास्त
+NOT_CHECKED	Not checked	तपासले नाही
+HEIGHT	Height	उंची
+PERIOD	Period	कालावधी
+MAX_WAVE	Highest wave	सर्वात उंच लाट
+SEA_STATE	Sea	समुद्र
+SEA0	Calm	शांत
+SEA1	Smooth	सौम्य
+SEA2	Slight	किंचित खवळलेला
+SEA3	Moderate	मध्यम खवळलेला
+SEA4	Rough	खवळलेला
+SEA5	Very rough	खूप खवळलेला
+SPEED	Speed	वेग
+SEA_LEVEL	Sea level	समुद्र पातळी
+TIDE_NOTE	Model, not a tide table	मॉडेल, भरती तक्ता नाही
+PRESSURE	Pressure	हवेचा दाब
+HUMIDITY	Humidity	आर्द्रता
+VISIBILITY	Visibility	दृश्यमानता
+RAIN	Rain	पाऊस
+CLOUD	Cloud	ढग
+UV	UV index	UV निर्देशांक
+SUNRISE	Sunrise	सूर्योदय
+SUNSET	Sunset	सूर्यास्त
+WX_CLEAR	Clear	निरभ्र
+WX_PARTLY	Part cloudy	अंशतः ढगाळ
+WX_CLOUDY	Cloudy	ढगाळ
+WX_FOG	Fog	धुके
+WX_RAIN	Rain	पाऊस
+WX_SHOWERS	Showers	सरी
+WX_STORM	Thunderstorm	वादळी पाऊस
+NEXT24	Next 24 hours	पुढील २४ तास
+PAST24	Past 24 hours	मागील २४ तास
+NEAR_PLACE	Near	जवळ
+UPDATED	Synced	सिंक
+AGO	ago	पूर्वी
+NEVER	Never	कधीच नाही
+WARN_NONE	No official warning	अधिकृत इशारा नाही
+WARN_UNKNOWN	Warnings not checked	इशारे तपासले नाहीत
+TRIP	This trip	ही सफर
+TOTAL_TIME	Total time	एकूण वेळ
+MOVING	Moving time	चालू वेळ
+AVG_SPD	Average speed	सरासरी वेग
+MAX_SPD	Fastest	कमाल वेग
+STARTED	Started	सुरुवात
+TO_HOME	To home	बंदरापर्यंत
+TO_DEST	To destination	ठिकाणापर्यंत
+LAST_HOUR	Last hour	मागचा तास
+HISTORY	Past trips	मागील सफरी
+NO_HISTORY	No saved trips yet	अजून सफर जतन नाही
+SENSORS	Sensors	सेन्सर
+SATS	Satellites	उपग्रह
+ACCURACY	Accuracy	अचूकता
+POSITION	Position	स्थान
+COMPASS	Compass	कंपास
+BATTERY	Boat battery	बोट बॅटरी
+DEPTH	Charted depth	नकाशावरील खोली
+NEW_TRIP	New trip	नवी सफर
+NEW_TRIP_Q	Save this trip and start a new one?	ही सफर जतन करून नवी सुरू करायची?
+HOLD_NEW	Hold OK: new trip	नवी सफर: OK दाबून ठेवा
+MOVE_MAP	Move map	नकाशा हलवा
+CENTRE	Centre on boat	बोट मध्यभागी
+MARK	Mark this spot	जागा नोंदवा
+GO_HOME	Go home	घरी चला
+STOP_ROUTE	Stop route	मार्ग बंद करा
+LAYERS	Map layers	नकाशाचे थर
+ANCHOR	Anchor watch	नांगर लक्ष
+HOME	Home	घर
+ROUTE	Route	मार्ग
+MY_MARK	Mark	नोंद
+FISHING	Fishing area	मासेमारी क्षेत्र
+MAP_POINT	Map point	नकाशावरील जागा
+GO_THERE	Go there	तिथे चला
+ADD_ROUTE	Add to route	मार्गात जोडा
+SHOW_MAP	Show on map	नकाशावर दाखवा
+SET_HOME	Make this home	हे घर करा
+DELETE	Delete	काढून टाका
+DELETE_Q	Delete this mark?	ही नोंद काढायची?
+ROUTE_FULL	Route is full	मार्ग भरला आहे
+MARKS_FULL	All 16 marks are used	सर्व १६ नोंदी भरल्या
+NEED_GPS	Needs a GPS position	GPS स्थान हवे
+MARKED	Spot saved	जागा जतन झाली
+ADDED	Added to route	मार्गात जोडले
+CHECK_OK	No land in the way	मध्ये जमीन नाही
+CHECK_LAND	Land in the way	मध्ये जमीन आहे
+CHECK_ROCKS	Charted rocks near	जवळ खडक आहेत
+CHECK_OUT	Outside the chart	नकाशाबाहेर
+HOLD_ANYWAY	Hold OK to go anyway	तरीही जाण्यासाठी OK दाबून ठेवा
+COLOURS	Screen colours	स्क्रीन रंग
+DAY	Day	दिवस
+NIGHT	Night	रात्र
+RED	Red	लाल
+LANGUAGE	Language	भाषा
+THIS_LANG	English	मराठी
+UNITS	Units	एकके
+LIMITS	Safety limits	सुरक्षा मर्यादा
+HOME_HBR	Home harbour	माझे बंदर
+COMPASS_SET	Compass setup	कंपास सेटिंग
+ALERTS	Alerts	इशारे
+DEVICE	Device	उपकरण
+U_TEMP	Temperature	तापमान
+U_SPEED	Speed	वेग
+U_DIST	Distance	अंतर
+U_DEPTH	Depth	खोली
+U_PRES	Pressure	दाब
+L_DEPTH	Depth shading	खोलीचे रंग
+L_LINES	Depth numbers	खोलीचे आकडे
+L_HAZARD	Rocks and buoys	खडक व बोये
+L_FISH	Fishing areas	मासेमारी क्षेत्रे
+L_HARBOUR	Harbours	बंदरे
+L_TRACK	Track	मागचा मार्ग
+L_MARKS	My marks	माझ्या नोंदी
+L_GRID	Lat/long grid	अक्षांश रेषा
+L_MPA	Protected areas	संरक्षित क्षेत्र
+ON	On	चालू
+OFF	Off	बंद
+WAVE_LIM	Wave limit	लाट मर्यादा
+WIND_LIM	Wind limit	वारा मर्यादा
+CAL_HELP	Turn the boat slowly in a full circle	बोट हळू एक पूर्ण गोल फिरवा
+CAL_RUN	Keep turning	फिरवत राहा
+CAL_DONE	Compass is set	कंपास तयार आहे
+CAL_BAD	Not set. Try again.	तयार नाही. पुन्हा करा.
+CAL_NEED	Not set up	सेट केलेला नाही
+READY	Ready	तयार
+NOT_FOUND	Not found	सापडला नाही
+ANCHOR_ON	Watching	लक्ष चालू
+ANCHOR_OFF	Not watching	लक्ष बंद आहे
+ANCHOR_DRAG	Anchor dragging	नांगर सरकतोय
+MOVED	Moved	सरकले
+WARN_AT	Warns beyond	इशारा मर्यादा
+SYNC_HELP	Use at harbour, near your Wi-Fi	बंदरात, वाय-फाय जवळ वापरा
+SYNCING	Getting data	माहिती घेत आहे
+SYNC_OK	Up to date	माहिती ताजी आहे
+SYNC_BAD	Sync did not work	सिंक झाले नाही
+NO_WIFI_SET	Wi-Fi is not set up	वाय-फाय सेट नाही
+W_TITLE	Wi-Fi setup	वाय-फाय सेटअप
+W_JOIN	1. On the phone, join Wi-Fi	1. फोनवर हे वाय-फाय जोडा
+W_PASS	Password	पासवर्ड
+W_OPEN	2. Open this in the browser	2. ब्राउझरमध्ये हे उघडा
+W_DONE	3. Save, press Back, then Sync	3. सेव्ह करा, मागे, मग सिंक
+W_SAVED	Network saved	नेटवर्क सेव्ह झाले
+W_KNOWN	Saved networks	सेव्ह केलेली नेटवर्क
+W_CLOSED	Setup is closed. Press Back and open it again	सेटअप बंद आहे. मागे जा आणि पुन्हा उघडा
+NO_ALERTS	No alerts	इशारे नाहीत
+MOB	PERSON OVERBOARD	माणूस पाण्यात
+MOB_BACK	Go back to them	त्यांच्याकडे परत जा
+MOB_NOPOS	No position was saved	स्थान जतन झाले नाही
+MOB_AGE	Position was old when saved	जतन स्थान जुने होते
+MOB_CLEAR_Q	Is the person safe on board?	माणूस सुखरूप बोटीवर आहे का?
+MOB_OTHER	Page: map	पान: नकाशा
+MOB_HOWTO	Up + Down together: person overboard	वर + खाली एकत्र: माणूस पाण्यात
+RESUME_T	Restarted	पुन्हा सुरू
+RESUME_Q	Carry on with your trip?	सफर पुढे चालू ठेवायची?
+RESUMED	Trip restored	सफर परत आणली
+A_WAVE	High waves	उंच लाटा
+A_WIND	Strong wind	जोरदार वारा
+A_OFFICIAL	Official warning	अधिकृत इशारा
+A_LAND	Land ahead	समोर जमीन
+A_ROCK	Rock ahead	समोर खडक
+A_COMPASS	Compass not working	कंपास बंद आहे
+A_WXOLD	Weather is old	हवामान माहिती जुनी
+A_WXNONE	No weather data	हवामान माहिती नाही
+A_BATT	Battery low	बॅटरी कमी
+A_HDOP	GPS is not accurate	GPS अचूक नाही
+A_BUILD	Rough sea coming	समुद्र खवळणार
+A_MPA	Protected area	संरक्षित क्षेत्र
+A_SYNC	Sync failed	सिंक अयशस्वी
+A_OTHER	Check device	उपकरण तपासा
+D_SHELTER	Go to the nearest harbour	जवळच्या बंदरात जा
+D_CARE	Take care. Plan to return.	काळजी घ्या. परतीची तयारी करा.
+D_STEER	Slow down and steer away	वेग कमी करा, दिशा बदला
+D_GPS	Steer by compass and eye	कंपास व डोळ्यांनी चालवा
+D_COMPASS	GPS direction is used when moving	चालताना GPS दिशा वापरली जाते
+D_SYNC	Sync at harbour before you sail	निघण्यापूर्वी बंदरात सिंक करा
+D_BATT	Charge it or go home	चार्ज करा किंवा परत या
+D_ANCHOR	Check the anchor and engine	नांगर व इंजिन तपासा
+D_MPA	Check the local fishing rules	मासेमारीचे नियम तपासा
+D_HDOP	Keep well clear of rocks	खडकांपासून दूर राहा
+D_OFFICIAL	Follow the IMD / INCOIS bulletin	IMD / INCOIS सूचना पाळा
+NEED_TEMP	Needs a waterproof temperature probe	पाण्यासाठी तापमान सेन्सर हवा
+NEED_BATT	Needs a voltage sensor on the battery	बॅटरीवर व्होल्टेज सेन्सर हवा
+NEED_HMAX	The forecast does not give this	अंदाजात ही माहिती नाही
+FREE_MEM	Free memory	मोकळी मेमरी
+VERSION	Version	आवृत्ती
+MAP_DATA	Map	नकाशा
+NOT_OFFICIAL	Not an official chart	अधिकृत नकाशा नाही
+DEMO	DEMO	डेमो
+N	N	उ
+E	E	पू
+S	S	द
+W	W	प
+NE	NE	ईशान्य
+SE	SE	आग्नेय
+SW	SW	नैऋत्य
+NW	NW	वायव्य
+H_SASSOON	Sassoon Dock	ससून डॉक
+H_VERSOVA	Versova	वर्सोवा
+H_ARNALA	Arnala	अर्नाळा
+H_MIRKARWADA	Mirkarwada	मिरकरवाडा
+H_HARNAI	Harnai	हर्णै
+H_MALVAN	Malvan	मालवण
+H_VENGURLA	Vengurla	वेंगुर्ला
+H_ALIBAG	Alibag	अलिबाग
+H_SATPATI	Satpati	सातपाटी
+H_UTTAN	Uttan	उत्तन
+H_MURUD	Murud	मुरुड
+T_MUMBAI	Mumbai	मुंबई
+T_RATNAGIRI	Ratnagiri	रत्नागिरी
+T_URAN	Uran	उरण
+T_PEN	Pen	पेण
+T_DAPOLI	Dapoli	दापोली
+T_DAHANU	Dahanu	डहाणू
+D_PALGHAR	Palghar	पालघर
+D_MUMBAI	Mumbai	मुंबई
+D_RAIGAD	Raigad	रायगड
+D_RATNAGIRI	Ratnagiri	रत्नागिरी
+D_SINDHUDURG	Sindhudurg	सिंधुदुर्ग
+SOUNDER	Depth sounder	खोली सेन्सर
+BAROMETER	Barometer	दाबमापक
+NEED_SOUNDER	Needs a depth sounder	खोली मोजणारा सेन्सर हवा
+POWER	Power	वीज
+MOB_SHORT	Overboard	माणूस पाण्यात
+HOLD	hold	धरा
+SATELLITE	GPS	GPS
+HOURS	h	ता
+DAYS	d	दि
+MINS	min	मि
+NOW_WORD	just now	आत्ताच
+FOR_TIME	For	वेळ
+LAND	Land	जमीन
+DEEPER	deeper than	पेक्षा खोल
+SAVED_TRIP	Trip saved	सफर जतन झाली
+SIM_GPS	Simulated GPS	नकली GPS
+WIFI_NAME	Wi-Fi	वाय-फाय
+LAST_SYNC	Last sync	शेवटचे सिंक
+ROUTE_PTS	points	ठिकाणे
+ALTITUDE	Altitude	उंची
+NEED_BARO	Needs a pressure sensor	दाब मोजणारा सेन्सर हवा
+HARBOUR	Harbour	बंदर
+FISH_NOTE	From past fishing records	मागील मासेमारी नोंदींवरून
+HOLD_YES	Hold OK for yes	होय साठी OK धरून ठेवा
+NO_NEW_TRIP	No: save it, start a new trip	नाही: जतन करून नवी सफर
+HIGH_TIDE	High	भरती
+LOW_TIDE	Low	ओहोटी
+PAST	Past	मागील
+SPOT	Spot	जागा
+SPOTS	Fishing spots	मासेमारी जागा
+NO_SPOTS	No fishing spots to show	दाखवायला जागा नाहीत
+GO_SPOT	GO TO SPOT	या जागेकडे चला
+STOP_GOING	STOP GOING THERE	तिकडे जाणे थांबवा
+STOP_Q	Stop going to this place?	या ठिकाणी जाणे थांबवायचे?
+LV_HIGH	High	जास्त
+LV_MED	Medium	मध्यम
+LV_LOW	Low	कमी
+ZONE	INCOIS zone	INCOIS क्षेत्र
+S_ACTIVITY	Fishing activity	मासेमारी अंदाज
+S_HABITAT	Habitat score	अधिवास गुण
+S_CONF	Confidence	खात्री
+S_TIME	Best time	योग्य वेळ
+S_SPECIES	Species	माशांचे प्रकार
+S_PREDICTED	Predicted	अंदाजाची तारीख
+S_AGE	Age	किती जुना
+S_OLD	STALE	जुना अंदाज
+S_AGE_UNK	age unknown	वय माहीत नाही
+S_UNTIL	Valid until	वैध मुदत
+S_PREDICTION	Prediction	अंदाज
+S_WATER	Water	पाणी
+S_SST	Sea surface (forecast)	समुद्र तापमान (अंदाज)
+S_MEASURED	Measured water temp.	मोजलेले तापमान
+S_CUR_SPD	Current speed	प्रवाहाचा वेग
+S_CUR_DIR	Current towards	प्रवाह दिशा
+S_WARNING	Warning	इशारा
+S_FC_TIME	Forecast for	अंदाज वेळ
+S_FC_AT	Forecast point	अंदाज ठिकाण
+S_BY_DIST	Nearest first	जवळची आधी
+S_BY_SCORE	Best score first	उत्तम आधी
+S_ORDER	Order	क्रम
+S_NAMES	Names on map	नकाशावर नावे
+S_SCORES	Scores on map	नकाशावर गुण
+S_ALL	Show all spots	सर्व जागा दाखवा
+S_REPLACES	Replaces your current route	सध्याचा मार्ग बदलेल
+S_UPDATED	Fishing spots updated	नवीन जागा मिळाल्या
+S_BUILTIN	Built in	उपकरणातील
+S_ALL_ON	All	सर्व
+S_NONE_W	None	नाही
+S_NAMED	Server's spots	सर्व्हरच्या जागा
+S_GRID	Squares on map	नकाशावर चौकोन
+S_SOURCE	Source	स्रोत
+S_KIND	Type	प्रकार
+S_SEASONAL	Seasonal average	हंगामी सरासरी
+S_DAILY	Daily prediction	रोजचा अंदाज
+S_OFFICIAL	Official advisory	अधिकृत सल्ला
+S_MODEL	Made by	कोणी केले
+S_YEARS	Years fished here	मासेमारीची वर्षे
+S_COAST	From the coast	किनाऱ्यापासून
+S_SRV_ID	Server ID	सर्व्हर ID
+S_SRV_DEPTH	Depth (server)	खोली (सर्व्हर)
+S_CELLS	Prediction squares	अंदाज चौकोन
+S_STATE	Data	माहिती
+S_FRESH	Up to date	ताजी
+S_STORAGE	Storage free	मोकळी जागा
+S_PACKAGE	Package	माहिती संच
+S_CHL	Chlorophyll	हरितद्रव्य
+S_SATELLITE	Satellite	उपग्रह
+AUTO_SUN	Auto (by the sun)	आपोआप
+S_NOT_SAVED	Not saved to memory	जतन झाले नाही
+BEST_NEAR	Best nearby	जवळची उत्तम
+NEAR_ZONE	Nearest official zone	जवळचे अधिकृत क्षेत्र
+NO_SCORE	No score	गुण नाहीत
+SEA_WIND	Sea and wind	समुद्र, वारा
+REC_OLD	Prediction expired	अंदाजाची मुदत संपली
+REC_NONE	No good spot nearby	जवळ चांगली जागा नाही
+REC_NEEDS_GPS	Nearest spot needs GPS	जवळच्या जागेसाठी GPS हवे
+REC_NO_PICK	Nothing recommended now	सध्या शिफारस नाही
+EXPLORE	Explore map	नकाशा पाहा
+SELECT	Select	निवडा
+DETAILS	Details	तपशील
+OTHERS	Others	इतर
+HOLD_CROSS	Hold OK: move the map	नकाशा हलवा: OK धरा
+HOLD_EW	Hold OK: move left and right	डावे-उजवे: OK धरा
+HOLD_JUMP	Hold OK: spot to spot	जागा ते जागा: OK धरा
+CHECK_NOGPS	No GPS: line not checked	GPS नाही: मार्ग तपासला नाही
+X_TO	To	कडे
+X_AT	At	येथे
+X_RETURNING	RETURNING HOME	घरी परतत आहे
+X_REACHED	DESTINATION REACHED	ठिकाणी पोहोचलात
+X_HOME_REACHED	HOME REACHED	घरी पोहोचलात
+X_HOME	HOME	घर
+X_STAY	Stay	थांबा
+X_FINISH	Finish	संपवा
+X_MENU	Trip menu	सफर मेनू
+X_TRIP	Trip	सफर
+X_CHART	Full chart	पूर्ण नकाशा
+X_STOP	End navigation	मार्गदर्शन संपवा
+X_RETURN_Q	Return home?	घरी परतायचे?
+X_GPS_GOOD	GPS good	GPS चांगले
+X_GPS_WEAK	GPS weak	GPS कमजोर
+X_UNSURE_ARR	Near, but GPS is weak	जवळ, पण GPS कमजोर
+X_STAYING	Staying at the spot	जागेवर थांबलात
+X_HOME_NONE	HOME is not set	घर ठरवलेले नाही
+X_HOME_WHY	Choose where to return to	परत कुठे जायचे ते निवडा
+X_HOME_NOW	HOME is	घर
+X_HOME_HERE	My position now	माझे आताचे स्थान
+X_HOME_START	Where this trip began	सफर सुरू झाली तिथे
+X_HOME_SAVED	HOME saved	घर जतन केले
+X_NOT_SET	Not set	ठरवले नाही
+B_TITLE	Boundaries	सागरी सीमा
+B_LAYER	Boundary lines	सीमारेषा
+B_CROSSED	MARITIME BOUNDARY CROSSED	सागरी सीमा ओलांडली
+B_CROSSED_EEZ	EEZ BOUNDARY CROSSED	EEZ सीमा ओलांडली
+B_CROSSED_S	Boundary crossed	सीमा ओलांडली
+B_NEAR	APPROACHING MARITIME BOUNDARY	सागरी सीमा जवळ येत आहे
+B_NEAR_S	Boundary near	सीमा जवळ
+B_IN_MPA	ENTERED MARINE PROTECTED AREA	संरक्षित सागरी क्षेत्रात प्रवेश
+B_IN_ZONE	ENTERED RESTRICTED ZONE	नियंत्रित क्षेत्रात प्रवेश
+B_IN_S	In a protected area	संरक्षित क्षेत्रात
+B_NEAR_ZONE	APPROACHING PROTECTED AREA	संरक्षित क्षेत्र जवळ येत आहे
+B_NEAR_ZONE_S	Protected area near	संरक्षित क्षेत्र जवळ
+B_UNSURE	GPS ACCURACY TOO LOW: BORDER STATUS UNCERTAIN	GPS अचूक नाही: सीमा स्थिती अनिश्चित
+B_UNSURE_S	Border uncertain	सीमा अनिश्चित
+B_DATA_S	Boundary data missing or old	सीमा माहिती नाही किंवा जुनी
+B_OUT_NOW	Now outside again	आता पुन्हा बाहेर
+B_INSIDE	Inside	आत
+B_BEYOND	Beyond	पलीकडे
+B_CLOSE	Close	जवळ
+B_OUTSIDE	Outside	बाहेर
+B_THIS_SIDE	This side	या बाजूला
+B_UNKNOWN	Not known	माहीत नाही
+B_K_INTL	Median line India-Pakistan	भारत-पाकिस्तान मध्यरेषा
+B_K_EEZ	Outer limit of India's EEZ	भारताच्या EEZ ची बाह्य सीमा
+B_K_CZ24	Contiguous zone limit	संलग्न क्षेत्र सीमा
+B_K_TS12	Territorial sea limit	प्रादेशिक समुद्र सीमा
+B_K_CORE	Marine sanctuary: core	सागरी अभयारण्य: गाभा
+B_K_SANCT	Wildlife sanctuary	वन्यजीव अभयारण्य
+B_K_BUFFER	Marine sanctuary: buffer	सागरी अभयारण्य: बफर
+B_K_ESZ	Eco-sensitive zone	पर्यावरण संवेदनशील क्षेत्र
+B_R_NONE	No fishing rule in this data	मासेमारी नियम माहितीत नाही
+B_R_PERMIT	Ask the Forest Dept first	आधी वन विभागाला विचारा
+B_R_TRAWL	Trawling is prohibited	ट्रॉलिंगला मनाई
+B_D_LINE	Check your position. If unsure, turn back.	स्थान तपासा. खात्री नसेल तर मागे फिरा.
+B_D_UNSURE	Keep well away from the line	सीमेपासून लांब राहा
+B_CALC	Calculated, not official	गणिताने काढलेली, अधिकृत नाही
+B_OFFICIAL	From a government notice	सरकारी अधिसूचनेतून
+B_NOT_LEGAL	Not for legal use	कायदेशीर वापरासाठी नाही
+B_STATE	Boat	बोट
+B_DATED	Dated	दिनांक
+B_RULE	Rule	नियम
+B_BASIS	Basis	आधार
+B_READ	Data of	माहिती
+B_OLD	Old data	जुनी माहिती
+B_NO_DATA	No boundary data here	येथे सीमा माहिती नाही
+B_ZONES_MH	Zones: Maharashtra only	क्षेत्रे: फक्त महाराष्ट्र
+B_LOG	Last warnings	मागील इशारे
+B_NO_LOG	No warnings yet	अजून इशारे नाहीत
+B_ENTERED	Entered	प्रवेश
+B_LEFT	Left	बाहेर
+B_OVER	Crossed	ओलांडली
+B_BACK_OVER	Came back over	परत आलात
+B_NONE_NEAR	No zone near	जवळ क्षेत्र नाही
+B_CROSSES	Crosses	ओलांडते
+B_12_OUT	Outside 12 NM now	आता 12 NM बाहेर
+B_12_IN	Inside 12 NM now	आता 12 NM आत
+B_24_OUT	Outside 24 NM now	आता 24 NM बाहेर
+B_24_IN	Inside 24 NM now	आता 24 NM आत

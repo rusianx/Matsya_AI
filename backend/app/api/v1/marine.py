@@ -3,6 +3,7 @@ MatsyaAI Maharashtra — Marine conditions API (read-only).
 
 - GET /marine/warnings   active IMD marine warnings with issue/validity times
 - GET /marine/forecast   72 h hourly wave/wind forecast for one offshore point per district
+- GET /marine_weather.bin  24 past + 48 forecast hours for the boat device (binary, see marine_weather_pack)
 
 Both reuse the Offline Expedition services; nothing is fabricated — failures are
 reported as UNAVAILABLE.
@@ -13,13 +14,17 @@ from __future__ import annotations
 import json
 import logging
 import time
+import zlib
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi.encoders import jsonable_encoder
+from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from backend.app.api.v1.predictions import fetch_latest_persisted_predictions
 from backend.app.core.database import get_db
 from backend.app.core.landing_centres import LANDING_CENTRES
 from backend.app.ml.config import SAFETY_WAVE_HEIGHT_THRESHOLD, SAFETY_WIND_SPEED_THRESHOLD
@@ -27,6 +32,7 @@ from backend.app.services.expedition.forecast import fetch_route_forecast
 from backend.app.services.expedition.package_builder import OFFLINE_ASSETS_DIR, get_active_warnings
 from backend.app.services.expedition.routing import is_on_land
 from backend.app.services.ingestion.imd_marine_provider import fetch_district_warnings_live
+from backend.app.services import marine_weather_pack as weather_pack
 from backend.app.services.pfz_query import get_latest_pfz_batch
 
 logger = logging.getLogger(__name__)
@@ -39,6 +45,7 @@ _PHASE4_SNAPSHOT_PATH = _REPO_ROOT / "data" / "snapshots" / "phase4_predictions_
 DISTRICTS = ["Palghar", "Thane", "Mumbai", "Raigad", "Ratnagiri", "Sindhudurg"]
 FORECAST_TTL_SECONDS = 30 * 60
 _forecast_cache: Dict[str, Any] = {"at": 0.0, "data": None}
+_hourly_cache: Dict[str, Any] = {"at": 0.0, "points": None, "air": None, "marine": None}
 
 
 def _offshore_point(lat: float, lon: float, extra_deg: float = 0.12) -> Dict[str, float]:
@@ -133,16 +140,69 @@ def _deg_to_cardinal8(deg: Optional[float]) -> str:
     return dirs[idx]
 
 
-def _load_phase4_bundle_cells() -> tuple[List[Dict[str, Any]], Dict[str, Any]]:
-    """Load real Phase 4 prediction cells without fabricating missing fields."""
+def current_hour_index(times: List[Any], now: Optional[datetime] = None) -> Optional[int]:
+    """Position of the hour that contains `now`. None when the series does not cover it."""
+    now = now or datetime.now(timezone.utc)
+    for i, raw in enumerate(times or []):
+        try:
+            t = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        t = t if t.tzinfo else t.replace(tzinfo=timezone.utc)
+        if 0 <= (now - t).total_seconds() < 3600:
+            return i
+    return None
+
+
+def bundle_safety_status(warnings: Dict[str, Any]) -> str:
+    """Severity of the active bulletin, in the words the device understands."""
+    level = weather_pack.warning_level(warnings)[0]
+    return {weather_pack.WARN_SEVERE: "SEVERE", weather_pack.WARN_CAUTION: "CAUTION",
+            weather_pack.WARN_NONE: "NORMAL"}.get(level, "NO_WARN_DATA")
+
+
+def _load_phase4_snapshot() -> Dict[str, Any]:
     if not _PHASE4_SNAPSHOT_PATH.exists():
-        return [], {}
+        return {}
     try:
-        raw = json.loads(_PHASE4_SNAPSHOT_PATH.read_text(encoding="utf-8"))
+        return json.loads(_PHASE4_SNAPSHOT_PATH.read_text(encoding="utf-8"))
     except Exception as exc:
         logger.warning("Failed to parse phase4 snapshot for marine_bundle: %s", exc)
-        return [], {}
+        return {}
 
+
+def _utc(value: Any) -> Optional[datetime]:
+    try:
+        t = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
+
+
+def newest_prediction_batch(snapshot: Dict[str, Any], persisted: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """The scheduled batch from the database when it is newer than the snapshot file, else the snapshot."""
+    if not persisted:
+        return snapshot
+    first = persisted[0]
+    db_time, file_time = _utc(first.get("prediction_timestamp")), _utc(snapshot.get("prediction_timestamp"))
+    if db_time is None or (file_time is not None and file_time >= db_time):
+        return snapshot
+    return {
+        "model_version": first.get("model_version"),
+        "prediction_timestamp": first.get("prediction_timestamp"),
+        "decision_threshold": first.get("decision_threshold"),
+        "provenance": {"overall_data_status": first.get("data_freshness_status")},
+        "predictions": persisted,
+    }
+
+
+MAX_DEVICE_POINTS = 128  # cells, and INCOIS points, the ESP32 has room for
+
+
+def _load_phase4_bundle_cells(raw: Optional[Dict[str, Any]] = None) -> tuple[List[Dict[str, Any]], Dict[str, Any]]:
+    """Real Phase 4 prediction cells, best first, without fabricating missing fields."""
+    if raw is None:
+        raw = _load_phase4_snapshot()
     preds = raw.get("predictions") or []
     sorted_preds = sorted(
         preds,
@@ -159,7 +219,8 @@ def _load_phase4_bundle_cells() -> tuple[List[Dict[str, Any]], Dict[str, Any]]:
         if not (14.5 <= float(lat) <= 21.5 and 70.0 <= float(lon) <= 75.5):
             continue
         prob = max(0.0, min(1.0, float(p.get("predicted_apparent_fishing_probability") or 0.0)))
-        hab = max(0.0, min(1.0, float(p.get("habitat_suitability_score") or 0.0)))
+        hab_raw = p.get("habitat_suitability_score")  # not stored with database batches
+        hab_pct = None if hab_raw is None else int(round(max(0.0, min(1.0, float(hab_raw))) * 100))
         dist_km = max(0.0, float(p.get("distance_to_coast_km") or 0.0))
         if prob >= thr:
             tier = 3
@@ -175,44 +236,60 @@ def _load_phase4_bundle_cells() -> tuple[List[Dict[str, Any]], Dict[str, Any]]:
                 "lat": round(float(lat), 4),
                 "lon": round(float(lon), 4),
                 "prob_tenths": int(round(prob * 1000)),
-                "hab_pct": int(round(hab * 100)),
+                "hab_pct": hab_pct,
                 "tier": tier,
                 "dist_km_x10": int(round(dist_km * 10)),
                 "consistency_years": max(0, min(5, cons_y)),
             }
         )
-        if len(cells) >= 97:
+        if len(cells) >= MAX_DEVICE_POINTS:
             break
     return cells, {
         "model_version": raw.get("model_version"),
         "prediction_mode": raw.get("prediction_mode"),
         "prediction_timestamp": raw.get("prediction_timestamp"),
+        "prediction_freshness": (raw.get("provenance") or {}).get("overall_data_status"),
         "seasonal_anchor_date": raw.get("seasonal_anchor_date"),
     }
 
 
+def _chlorophyll_points() -> Dict[str, Any]:
+    """Satellite chlorophyll per 0.25 degree square, written by data_pipeline/oceanography/chlorophyll_points.mjs."""
+    try:
+        return json.loads((OFFLINE_ASSETS_DIR / "chlorophyll-points.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {"points": {}}
+
+
 @bundle_router.get("/marine_bundle")
-async def get_marine_bundle(db: AsyncSession = Depends(get_db)) -> Dict[str, Any]:
+async def get_marine_bundle(db: AsyncSession = Depends(get_db)) -> Response:
     """
     Compact, hardware-oriented Maharashtra marine bundle for the MatsyaAI ESP32 chartplotter.
     Never fabricates missing sensor/weather/warning feeds: unavailable feeds report false/null/UNAVAILABLE.
     """
     now_iso = datetime.now(timezone.utc).isoformat()
-    cells, model_meta = _load_phase4_bundle_cells()
+    persisted = await fetch_latest_persisted_predictions(db, False)  # [] when there is no database
+    cells, model_meta = _load_phase4_bundle_cells(newest_prediction_batch(_load_phase4_snapshot(), persisted))
+
+    chl = _chlorophyll_points()
+    for c in cells:
+        value = chl["points"].get(f"{c['lat']:g},{c['lon']:g}")
+        c["chl_x100"] = None if value is None else int(round(value * 100))  # mg/m3 x 100
 
     # Official INCOIS PFZ points from DB when available
     pfz_points: List[Dict[str, Any]] = []
     pfz_status = "UNAVAILABLE"
+    pfz_batch: Dict[str, Any] = {}
     try:
         pfz_batch = await get_latest_pfz_batch(db)
         pfz_status = pfz_batch.get("status") or "UNAVAILABLE"
-        for loc in (pfz_batch.get("locations") or [])[:32]:
+        for loc in (pfz_batch.get("locations") or [])[:MAX_DEVICE_POINTS]:
             lat = loc.get("lat") if loc.get("lat") is not None else loc.get("latitude")
             lon = loc.get("lon") if loc.get("lon") is not None else loc.get("longitude")
             if lat is not None and lon is not None:
                 pfz_points.append(
                     {
-                        "name": str(loc.get("location_name") or loc.get("name") or "PFZ")[:25],
+                        "name": str(loc.get("location_name") or loc.get("name") or loc.get("landing_centre") or "PFZ")[:25],
                         "lat": round(float(lat), 4),
                         "lon": round(float(lon), 4),
                     }
@@ -225,7 +302,7 @@ async def get_marine_bundle(db: AsyncSession = Depends(get_db)) -> Dict[str, Any
     advisory_source = "UNAVAILABLE"
     try:
         warn_data = await get_active_warnings(db)
-        safety_status = warn_data.get("safety_status") or warn_data.get("status") or "NO_WARN_DATA"
+        safety_status = bundle_safety_status(warn_data)
         advisory_source = warn_data.get("source") or "IMD"
     except Exception as exc:
         logger.warning("marine_bundle warnings query unavailable: %s", exc)
@@ -248,6 +325,7 @@ async def get_marine_bundle(db: AsyncSession = Depends(get_db)) -> Dict[str, Any
     for name in target_districts:
         d_entry = fc_by_name.get(name) or {}
         hourly = d_entry.get("hourly") or {}
+        hour = current_hour_index(hourly.get("time") or [])  # the first entry is midnight UTC, not now
         w_ht = None
         w_per = None
         wnd_kmh = None
@@ -260,8 +338,8 @@ async def get_marine_bundle(db: AsyncSession = Depends(get_db)) -> Dict[str, Any
         ):
             for k in key_list:
                 seq = hourly.get(k)
-                if isinstance(seq, list) and seq and seq[0] is not None:
-                    val = float(seq[0])
+                if hour is not None and isinstance(seq, list) and hour < len(seq) and seq[hour] is not None:
+                    val = float(seq[hour])
                     if target == "w_ht":
                         w_ht = val
                     elif target == "w_per":
@@ -307,7 +385,7 @@ async def get_marine_bundle(db: AsyncSession = Depends(get_db)) -> Dict[str, Any
         for idx, c in enumerate(cells[:6])
     ]
 
-    return {
+    resp = JSONResponse(jsonable_encoder({
         "schema_version": "2.0",
         "generated_at": now_iso,
         "valid_until": forecast_data.get("valid_until") or "UNAVAILABLE",
@@ -317,7 +395,11 @@ async def get_marine_bundle(db: AsyncSession = Depends(get_db)) -> Dict[str, Any
             "model_version": model_meta.get("model_version"),
             "prediction_mode": model_meta.get("prediction_mode"),
             "prediction_timestamp": model_meta.get("prediction_timestamp"),
+            "prediction_freshness": model_meta.get("prediction_freshness"),
             "pfz_status": pfz_status,
+            "pfz_issued_at": pfz_batch.get("advisory_date"),
+            "pfz_valid_until": pfz_batch.get("validity_date"),
+            "chlorophyll_observed_at": chl.get("observation_timestamp"),
             "forecast_status": forecast_data.get("status") or "UNAVAILABLE",
         },
         "conditions": {
@@ -348,4 +430,23 @@ async def get_marine_bundle(db: AsyncSession = Depends(get_db)) -> Dict[str, Any
         "cells": cells,
         "pfz": pfz_points,
         "spots": spots,
-    }
+    }))
+    resp.headers["X-Content-CRC32"] = f"{zlib.crc32(resp.body):08x}"  # the device compares it with what reached its flash
+    return resp
+
+
+@bundle_router.get("/marine_weather.bin")
+async def get_marine_weather_pack(db: AsyncSession = Depends(get_db)) -> Response:
+    """Hourly weather for the boat device. 503 when neither forecast could be fetched, so it keeps its old copy."""
+    now = int(time.time())
+    if not _hourly_cache["points"] or now - _hourly_cache["at"] >= FORECAST_TTL_SECONDS:
+        points = [p for p in district_points() if p["district"] in weather_pack.DISTRICTS]
+        air, marine = await weather_pack.fetch_hourly(points)
+        if not air and not marine:
+            raise HTTPException(status_code=503, detail="Forecast providers unavailable")
+        # keep a partial answer only for this request
+        _hourly_cache.update(at=now if air and marine else 0.0, points=points, air=air, marine=marine)
+    fetched = int(_hourly_cache["at"]) or now
+    body = weather_pack.build_pack(_hourly_cache["points"], _hourly_cache["air"], _hourly_cache["marine"],
+                                   await get_active_warnings(db), fetched)
+    return Response(content=body, media_type="application/octet-stream", headers={"Cache-Control": "no-store"})
