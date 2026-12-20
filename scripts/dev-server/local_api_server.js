@@ -2,7 +2,10 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const zlib = require('zlib');
 const { handleCommunityRequest } = require('./community_store');
+const mwx4 = require('../../firmware/sim/mwx4.js');
+const { HOSTED, serveSite, closeCommunity, readJson } = require('./hosting');
 const ALLOWED_ORIGINS = new Set(['http://localhost:5173', 'https://localhost:5173', 'http://localhost:3000', 'https://192.168.0.111:5173']);
 
 function sortKeysDeep(val) {
@@ -20,9 +23,9 @@ function sha256Canonical(val) {
 const syncedUuids = new Set();
 
 // Allow self-signed/govt SSL certs (INCOIS often has intermediate cert issues)
-process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
+if (!HOSTED) process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
 
-const PORT = 8000;
+const PORT = Number(process.env.PORT) || 8000;
 const CACHE_TTL_MS = 15 * 60 * 1000; // 15 minutes
 
 // Load baseline map snapshot for grid cells / landing centres
@@ -281,6 +284,8 @@ async function fetchLiveIncoisPfz() {
       status: isExpired ? 'STALE' : 'LIVE',
       advisory_date: advIso,
       validity_date: valIso,
+      advisory_date_known: !!advisoryDate,
+      validity_date_known: !!validityDate,
       count: locations.length,
       locations,
       source: 'INCOIS',
@@ -309,6 +314,7 @@ const DISTRICT_COORDS = [
 ];
 
 let cachedForecast = { at: 0, data: null };
+let cachedHourly = { at: 0, data: null };
 
 async function fetchLiveForecast() {
   const now = Date.now();
@@ -392,7 +398,7 @@ async function fetchLiveForecast() {
 // ---------------------------------------------------------------------------
 // HTTP Server
 // ---------------------------------------------------------------------------
-const server = http.createServer(async (req, res) => {
+async function handle(req, res) {
   const reqOrigin = req.headers.origin;
   if (reqOrigin && ALLOWED_ORIGINS.has(reqOrigin)) {
     res.setHeader('Access-Control-Allow-Origin', reqOrigin);
@@ -414,6 +420,8 @@ const server = http.createServer(async (req, res) => {
 
   const url = new URL(req.url, `http://localhost:${PORT}`);
   console.log(`[${req.method}] ${url.pathname}${url.search}`);
+
+  if (HOSTED && (serveSite(req, res, url) || closeCommunity(req, res, url))) return;
 
   if (await handleCommunityRequest(req, res, url, baseMapData)) {
     return;
@@ -449,8 +457,8 @@ const server = http.createServer(async (req, res) => {
     res.end(JSON.stringify({
       status: 'healthy',
       version: '0.1.0',
-      environment: 'development',
-      database: 'connected',
+      environment: HOSTED ? 'hosted demonstration' : 'development',
+      database: HOSTED ? 'none' : 'connected',
       timestamp: new Date().toISOString()
     }));
     return;
@@ -528,6 +536,8 @@ const server = http.createServer(async (req, res) => {
     const preds = Array.isArray(baseMapData.predictions) ? baseMapData.predictions.slice() : [];
     preds.sort((a, b) => (b.predicted_apparent_fishing_probability || 0) - (a.predicted_apparent_fishing_probability || 0));
 
+    let chl = { points: {} };
+    try { chl = JSON.parse(fs.readFileSync(path.join(OFFLINE_DIR, 'chlorophyll-points.json'), 'utf8')); } catch { /* no satellite data yet */ }
     const cells = [];
     for (const p of preds) {
       const lat = Number(p.latitude);
@@ -545,18 +555,19 @@ const server = http.createServer(async (req, res) => {
         tier,
         dist_km_x10: Math.round(distKm * 10),
         consistency_years: Math.max(0, Math.min(5, Number(p.historical_active_years || 0))),
+        chl_x100: chl.points[`${lat},${lon}`] != null ? Math.round(chl.points[`${lat},${lon}`] * 100) : null, // satellite, mg/m3 x 100
       });
-      if (cells.length >= 97) break;
+      if (cells.length >= 128) break;
     }
 
     const pfzSrc = (livePfz && Array.isArray(livePfz.locations))
       ? livePfz.locations
       : (Array.isArray(baseMapData.pfz_advisory?.locations) ? baseMapData.pfz_advisory.locations : []);
-    const pfz = pfzSrc.slice(0, 32).filter(p => Number.isFinite(Number(p.lat ?? p.latitude)) && Number.isFinite(Number(p.lon ?? p.longitude))).map(p => ({
-      name: String(p.location_name || p.name || 'PFZ').slice(0, 25),
+    const pfz = pfzSrc.filter(p => Number.isFinite(Number(p.lat ?? p.latitude)) && Number.isFinite(Number(p.lon ?? p.longitude))).map(p => ({
+      name: String(p.location_name || p.name || p.landing_centre || 'PFZ').slice(0, 25),
       lat: Number(Number(p.lat ?? p.latitude).toFixed(4)),
       lon: Number(Number(p.lon ?? p.longitude).toFixed(4)),
-    }));
+    })).slice(0, 128); // as many as the device can hold
 
     const distTargets = ['Palghar', 'Mumbai', 'Raigad', 'Ratnagiri', 'Sindhudurg'];
     const fcList = Array.isArray(liveForecast?.districts) ? liveForecast.districts : [];
@@ -566,9 +577,12 @@ const server = http.createServer(async (req, res) => {
     const districtsOut = distTargets.map(name => {
       const d = fcList.find(x => x.district === name);
       const h = d?.hourly || {};
-      const wHt = Array.isArray(h.wave_height) && h.wave_height[0] != null ? Number(h.wave_height[0]) : null;
-      const wPer = Array.isArray(h.wave_period) && h.wave_period[0] != null ? Number(h.wave_period[0]) : null;
-      const wnd = Array.isArray(h.wind_speed_10m) && h.wind_speed_10m[0] != null ? Number(h.wind_speed_10m[0]) : null;
+      // the first entry is midnight UTC; use the hour that contains now
+      const hour = (h.time || []).findIndex(t => { const age = Date.now() - Date.parse(t); return age >= 0 && age < 3600000; });
+      const at = key => (hour >= 0 && Array.isArray(h[key]) && h[key][hour] != null ? Number(h[key][hour]) : null);
+      const wHt = at('wave_height_m');
+      const wPer = at('wave_period_s');
+      const wnd = at('wind_speed_kmh');
       if (wHt != null) waveVals.push(wHt);
       if (wPer != null) perVals.push(wPer);
       if (wnd != null) windVals.push(wnd);
@@ -578,13 +592,22 @@ const server = http.createServer(async (req, res) => {
     const hasWave = waveVals.length > 0;
     const hasWind = windVals.length > 0;
     const nowIso = new Date().toISOString();
-    res.writeHead(200);
-    res.end(JSON.stringify({
+    const bundle = Buffer.from(JSON.stringify({
       schema_version: '2.0',
       generated_at: nowIso,
       valid_until: liveForecast?.valid_until || 'UNAVAILABLE',
       region: 'Maharashtra Coast',
       source: 'MatsyaAI Dev Server',
+      provenance: {
+        model_version: baseMapData.metadata?.model_version ?? null,
+        prediction_mode: baseMapData.metadata?.prediction_mode ?? null,
+        prediction_timestamp: baseMapData.metadata?.prediction_timestamp ?? null,
+        prediction_freshness: preds[0]?.data_freshness_status ?? null,
+        // null when INCOIS gave no date or the old snapshot is used: the device then marks the zones as old
+        pfz_issued_at: livePfz?.advisory_date_known ? livePfz.advisory_date : null,
+        pfz_valid_until: livePfz?.validity_date_known ? livePfz.validity_date : null,
+        chlorophyll_observed_at: chl.observation_timestamp ?? null,
+      },
       conditions: {
         has_live_wave: hasWave,
         has_live_wind: hasWind,
@@ -622,16 +645,37 @@ const server = http.createServer(async (req, res) => {
         depth_m: 0.0,
       })),
     }));
+    // the device compares this with what arrived in its flash
+    const crc = zlib.crc32 ? { 'X-Content-CRC32': zlib.crc32(bundle).toString(16).padStart(8, '0') } : {};
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Content-Length': bundle.length, ...crc });
+    res.end(bundle);
+    return;
+  }
+
+  if (url.pathname === '/api/v1/marine_weather.bin') {
+    if (!cachedHourly.data || Date.now() - cachedHourly.at > CACHE_TTL_MS) {
+      const got = await mwx4.fetchHourly();
+      if (got.air || got.marine) cachedHourly = { at: Date.now(), data: got };
+      else if (!cachedHourly.data || Date.now() - cachedHourly.at > CACHE_TTL_MS) {
+        res.writeHead(503);
+        res.end(JSON.stringify({ status: 'UNAVAILABLE', error: 'Forecast providers unavailable' }));
+        return;
+      }
+    }
+    // this server has no warning bulletins, so the level stays "not checked"
+    const body = mwx4.build({ ...cachedHourly.data, now: Math.floor(cachedHourly.at / 1000) });
+    res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': body.length });
+    res.end(Buffer.from(body));
     return;
   }
 
   if (url.pathname === '/api/v1/marine/warnings') {
     res.writeHead(200);
     res.end(JSON.stringify({
-      status: 'LIVE',
+      status: 'UNAVAILABLE', // this server reads no bulletins, so it must not give times for one
       source: 'IMD Mumbai Fishermen Warning Bulletin',
-      issued_at: new Date().toISOString(),
-      valid_until: new Date(Date.now() + 86400000 * 3).toISOString(),
+      issued_at: null,
+      valid_until: null,
       items: []
     }));
     return;
@@ -738,9 +782,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (url.pathname === '/api/v1/expedition/packages' && req.method === 'POST') {
-    let bodyStr = '';
-    for await (const chunk of req) bodyStr += chunk;
-    const body = JSON.parse(bodyStr || '{}');
+    const body = await readJson(req);
     const lcs = baseMapData.landing_centres || [];
     const lc = lcs.find(c => c.id === body.landing_centre_id) || lcs[0];
     const livePfz = await fetchLiveIncoisPfz();
@@ -835,10 +877,10 @@ const server = http.createServer(async (req, res) => {
     };
     const pfzObj = livePfz || baseMapData.pfz_advisory;
     const warningsObj = {
-      status: 'LIVE',
+      status: 'UNAVAILABLE',
       source: 'IMD Mumbai Fishermen Warning Bulletin',
-      issued_at: nowIso,
-      valid_until: expIso,
+      issued_at: null,
+      valid_until: null,
       items: []
     };
     const forecastObj = liveForecast ? {
@@ -947,9 +989,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (url.pathname === '/api/v1/expedition/sync' && req.method === 'POST') {
-    let bodyStr = '';
-    for await (const chunk of req) bodyStr += chunk;
-    const body = JSON.parse(bodyStr || '{}');
+    const body = await readJson(req);
     const tps = Array.isArray(body.track_points) ? body.track_points : [];
     const catches = Array.isArray(body.catches) ? body.catches : [];
     const obs = Array.isArray(body.observations) ? body.observations : [];
@@ -958,6 +998,7 @@ const server = http.createServer(async (req, res) => {
       let ins = 0;
       for (const r of arr) {
         if (r?.client_uuid && !syncedUuids.has(r.client_uuid)) {
+          if (syncedUuids.size > 200000) syncedUuids.clear();
           syncedUuids.add(r.client_uuid);
           ins += 1;
         }
@@ -968,7 +1009,7 @@ const server = http.createServer(async (req, res) => {
     const insTp = countNew(tps);
     const insCat = countNew(catches);
     const insObs = countNew(obs);
-    const acks = [...tps, ...catches, ...obs].map(r => r.client_uuid).filter(Boolean);
+    const acks = [...tps, ...catches, ...obs].map(r => r?.client_uuid).filter(Boolean);
 
     res.writeHead(200);
     res.end(JSON.stringify({
@@ -983,6 +1024,17 @@ const server = http.createServer(async (req, res) => {
 
   res.writeHead(404);
   res.end(JSON.stringify({ error: 'Endpoint not found', path: url.pathname }));
+}
+
+// One bad request must not stop the server for everybody.
+const server = http.createServer((req, res) => {
+  handle(req, res).catch((err) => {
+    const status = err.status || 500;
+    if (status === 500) console.error(`${req.method} failed:`, err);
+    if (res.headersSent) { res.destroy(); return; }
+    res.writeHead(status, { 'Content-Type': 'application/json', ...(status === 413 ? { Connection: 'close' } : {}) });
+    res.end(JSON.stringify({ detail: status === 500 ? 'Server error' : err.message }));
+  });
 });
 
 server.listen(PORT, '0.0.0.0', () => {
